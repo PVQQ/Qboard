@@ -1,0 +1,83 @@
+name: PHP regression and security
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+          coverage: none
+      - name: Validate the lock and audit dependencies without executing package code
+        run: |
+          composer validate --strict --no-plugins --no-scripts
+          composer audit --locked --no-dev --no-plugins --no-scripts
+          composer audit --locked --no-plugins --no-scripts
+
+  payments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php: '8.2.37'
+            database: mysql
+          - php: '8.4'
+            database: sqlite
+    services:
+      mysql:
+        image: ${{ matrix.database == 'mysql' && 'mysql:8.4' || '' }}
+        ports: ['3306:3306']
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          MYSQL_DATABASE: xboard_test
+          MYSQL_USER: xboard_test
+          MYSQL_PASSWORD: ci_fixture
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s --health-timeout=5s --health-retries=24
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    env:
+      APP_ENV: testing
+      APP_URL: https://panel.example.test
+      DB_CONNECTION: ${{ matrix.database }}
+      DB_DATABASE: ${{ matrix.database == 'mysql' && 'xboard_test' || 'database/test.sqlite' }}
+      DB_HOST: 127.0.0.1
+      DB_USERNAME: xboard_test
+      DB_PASSWORD: ci_fixture
+      REDIS_PREFIX: payment_tests_
+      CACHE_DRIVER: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      BCRYPT_ROUNDS: 4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: bcmath, curl, intl, mbstring, redis, pdo_mysql, pdo_sqlite, zip
+          coverage: none
+      - run: composer install --prefer-dist --no-interaction --no-scripts --no-progress
+      - name: Run all PHP tests with the local Stripe test transport
+        run: |
+          touch database/test.sqlite
+          export APP_KEY="base64:$(openssl rand -base64 32)"
+          vendor/bin/phpunit --bootstrap vendor/autoload.php --do-not-cache-result tests

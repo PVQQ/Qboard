@@ -1,0 +1,20 @@
+services:
+  xboard:
+    image: ghcr.io/pvqq/qboard:latest
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./.env:/www/.env
+      - ./.docker/.data/:/www/.docker/.data
+      - ./storage/logs:/www/storage/logs
+      - ./storage/theme:/www/storage/theme
+      - ./plugins:/www/plugins
+      - redis-data:/data
+    environment:
+      - RESOURCE_PROFILE=balanced      # minimal | balanced | performance | auto
+      - ENABLE_HORIZON=true
+      - ENABLE_WS_SERVER=false       # Set true for nodes using the /ws endpoint.
+      - docker=true
+
+volumes:
+  redis-data:

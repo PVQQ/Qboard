@@ -1,0 +1,49 @@
+name: Admin dashboard
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    env:
+      APP_ENV: testing
+      APP_URL: https://panel.example.test
+      DB_CONNECTION: sqlite
+      DB_DATABASE: database/test.sqlite
+      REDIS_PREFIX: admin_currency_tests_
+      CACHE_DRIVER: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, curl, intl, mbstring, redis, pdo_sqlite, zip
+          coverage: none
+      - run: composer install --prefer-dist --no-interaction --no-scripts --no-progress
+      - name: Check the pinned bundle and render the dashboard in Chrome
+        run: |
+          touch database/test.sqlite
+          export APP_KEY="base64:$(openssl rand -base64 32)"
+          php artisan xboard:admin-assets
+          vendor/bin/phpunit --bootstrap vendor/autoload.php --do-not-cache-result tests/Feature/AdminCurrencyTest.php tests/Feature/Server
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/browser" playwright@1.62.1 acorn@8.19.2 eslint-scope@8.4.0
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          export CHROME_BIN="$(command -v google-chrome)"
+          node tests/Browser/admin-currency.cjs
+          for check in tests/Browser/check-*.cjs; do node "$check"; done
+          git diff --exit-code -- public/assets/admin

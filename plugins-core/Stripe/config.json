@@ -1,0 +1,11 @@
+{
+    "name": "Stripe Checkout",
+    "code": "stripe",
+    "type": "payment",
+    "version": "1.1.0",
+    "description": "Stripe Checkout with signed payment notifications.",
+    "author": "zme, Qboard",
+    "require": {
+        "xboard": ">=1.0.0"
+    }
+}

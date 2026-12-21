@@ -1,0 +1,41 @@
+const assert = require('node:assert/strict');
+const admin = require('./admin-page.cjs');
+
+const groups = Array.from({length:85}, (_,i) => ({id:i+1,name:i===84?'海外年度套餐':'基础套餐 '+(i+1)}));
+const requests = [];
+admin(path => {
+    if (path.includes('/server/machine')) requests.push(path);
+    return path.endsWith('/group/fetch') ? groups : [];
+}, async page => {
+    await page.getByRole('link',{name:'节点管理',exact:true}).click();
+    await page.getByText('添加节点',{exact:true}).first().click();
+    assert.equal(await page.getByRole('link',{name:'服务器管理',exact:true}).count(),0);
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('选择协议类型',{exact:true}).first().click();
+    await page.getByRole('option',{name:/vless/i}).first().click();
+    const box = page.locator('[data-board-groups]');
+    const search = box.getByRole('searchbox');
+    await search.waitFor();
+    const boxes = box.getByRole('checkbox');
+    assert.equal(await boxes.count(),85);
+    await boxes.first().check();
+    await boxes.last().check();
+    await search.fill('海外');
+    assert.equal(await boxes.count(),1);
+    assert.ok(await boxes.first().isChecked());
+    await search.fill('57');
+    await boxes.first().check();
+    await search.clear();
+    assert.equal(await box.locator(':checked').count(),3);
+    const reset = dialog.locator('select[aria-label="流量自动重置"]');
+    assert.equal(await reset.inputValue(),'0');
+    await reset.selectOption('31');
+    await dialog.getByText(/短月取月末/).waitFor();
+    const saved = page.waitForRequest(r => r.url().endsWith('/server/manage/save'));
+    await dialog.getByRole('button',{name:'提交',exact:true}).click();
+    assert.deepEqual((await saved).postDataJSON().group_ids,['1','85','57']);
+    assert.equal((await saved).postDataJSON().traffic_reset_day,31);
+    assert.equal('machine_id' in (await saved).postDataJSON(),false);
+    assert.deepEqual(requests,[]);
+    console.log('PASS standalone node editor and permission groups');
+});
