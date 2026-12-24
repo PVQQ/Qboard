@@ -141,21 +141,32 @@ class MigrateFromV2b extends Command
                 $this->info('1️⃣、数据库差异矫正成功');
 
                 // 初始化数据库迁移
-                $this->call('db:seed', ['--class' => 'OriginV2bMigrationsTableSeeder']);
+                if ($this->call('db:seed', [
+                    '--class' => 'OriginV2bMigrationsTableSeeder', '--force' => true,
+                ]) !== self::SUCCESS) {
+                    throw new \RuntimeException('无法写入数据库迁移记录');
+                }
                 $this->info('2️⃣、数据库迁移记录初始化成功');
 
-                $this->call('xboard:update');
+                // The update preflight needs the unified node table, which these migrations create.
+                if ($this->call('migrate', ['--force' => true]) !== self::SUCCESS
+                    || $this->call('xboard:update') !== self::SUCCESS) {
+                    throw new \RuntimeException('数据库更新未完成');
+                }
                 $this->info('3️⃣、更新成功');
 
-                $this->info("🎉：成功从 $version 迁移到Xboard");
+                $this->info("🎉：成功从 $version 迁移到Qboard");
+                return self::SUCCESS;
             } catch (\Exception $e) {
-                // An error occurred, rollback the transaction
-                $this->error('迁移失败'. $e->getMessage() );
+                $this->error('迁移失败：' . $e->getMessage());
+                $this->error('恢复备份后可以重新运行。如果第 2 步已经成功，也可以处理错误后依次运行 php artisan migrate --force 和 php artisan xboard:update。');
+                return self::FAILURE;
             }
 
 
         } else {
             $this->error("你所输入的版本未找到");
+            return self::FAILURE;
         }
     }
 
