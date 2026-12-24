@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
@@ -15,6 +17,15 @@ class V2boardMigrationTest extends TestCase
         if (!in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
             $this->markTestSkipped('V2board only runs on MySQL.');
         }
+        // The update also builds the admin panel, whose submodule is not always checked out.
+        Artisan::registerCommand(new class extends Command {
+            protected $signature = 'xboard:admin-assets';
+
+            public function handle(): int
+            {
+                return self::SUCCESS;
+            }
+        });
         // The other tests must rebuild the schema after this one.
         RefreshDatabaseState::$migrated = false;
         $this->artisan('db:wipe', ['--force' => true]);
