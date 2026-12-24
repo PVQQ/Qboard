@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Contracts\SettlesCheckout;
 use App\Exceptions\ApiException;
+use App\Models\Order;
 use App\Models\Payment;
 use App\Services\Plugin\PluginManager;
 use App\Services\Plugin\HookManager;
@@ -96,6 +98,12 @@ class PaymentService
             'user_id' => $order['user_id'],
             'stripe_token' => $order['stripe_token']
         ]);
+    }
+
+    /** @see SettlesCheckout::settle() */
+    public function settle(Order $order): ?array
+    {
+        return $this->payment instanceof SettlesCheckout ? $this->payment->settle($order) : null;
     }
 
     public function form()

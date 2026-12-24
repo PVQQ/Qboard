@@ -1,6 +1,7 @@
 {
     "Article does not exist": "Article does not exist",
     "Cancel failed": "Cancel failed",
+    "Payment is still being confirmed, please try again later": "Payment is still being confirmed, please try again later",
     "Close failed": "Close failed",
     "Coupon cannot be empty": "Coupon cannot be empty",
     "Coupon failed": "Coupon failed",
