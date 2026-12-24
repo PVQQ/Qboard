@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\StatisticalService;
+use App\Support\TrafficCalendar;
 use Illuminate\Console\Command;
 use App\Models\Stat;
 use Illuminate\Support\Facades\Log;
@@ -14,7 +15,7 @@ class XboardStatistics extends Command
      *
      * @var string
      */
-    protected $signature = 'xboard:statistics';
+    protected $signature = 'xboard:statistics {--traffic : 只补齐昨日的流量合计}';
 
     /**
      * The console command description.
@@ -40,6 +41,10 @@ class XboardStatistics extends Command
      */
     public function handle()
     {
+        if ($this->option('traffic')) {
+            $this->completeTraffic();
+            return self::SUCCESS;
+        }
         $startAt = microtime(true);
         ini_set('memory_limit', -1);
         // $this->statUser();
@@ -48,6 +53,14 @@ class XboardStatistics extends Command
         info('统计任务执行完毕。耗时:' . (microtime(true) - $startAt) / 1000);
     }
 
+
+    /** The traffic day can end hours after the daily report was written. */
+    private function completeTraffic(): void
+    {
+        $date = TrafficCalendar::now()->subDay()->toDateString();
+        Stat::where('record_type', 'd')->where('record_at', strtotime($date))
+            ->update(['transfer_used_total' => StatisticalService::trafficOn($date)]);
+    }
 
     private function stat()
     {

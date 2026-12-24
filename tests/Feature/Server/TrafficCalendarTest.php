@@ -5,10 +5,12 @@ namespace Tests\Feature\Server;
 use App\Jobs\StatServerJob;
 use App\Jobs\StatUserJob;
 use App\Models\Server;
+use App\Models\Stat;
 use App\Models\User;
 use App\Services\StatisticalService;
 use App\Support\TrafficCalendar;
 use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\Sanctum;
@@ -77,5 +79,69 @@ class TrafficCalendarTest extends TestCase
         }
         $this->getJson("$this->path/getTrafficRank?type=node&period=custom&start_date=2026-02-01&end_date=2026-01-31")
             ->assertUnprocessable();
+    }
+
+    public function test_statistics_stay_on_the_xboard_day_unless_the_site_chooses_another(): void
+    {
+        $defined = fn () => (require config_path('app.php'))['traffic_timezone'];
+        $zone = date_default_timezone_get();
+        try {
+            foreach (['UTC', 'America/New_York'] as $server) {
+                date_default_timezone_set($server);
+                putenv("TZ=$server");
+                $this->assertSame('Asia/Shanghai', $defined());
+            }
+        } finally {
+            putenv('TZ');
+            date_default_timezone_set($zone);
+        }
+    }
+
+    public function test_daily_report_holds_the_whole_traffic_day_in_any_zone(): void
+    {
+        foreach ([
+            '2026-07-10' => 'Asia/Shanghai', '2026-07-11' => 'UTC', '2026-07-12' => 'America/New_York',
+            // In Santiago, midnight does not exist on the following day.
+            '2026-07-13' => 'Pacific/Auckland', '2027-09-04' => 'America/Santiago',
+        ] as $date => $zone) {
+            config(['app.traffic_timezone' => $zone]);
+            $midnight = CarbonImmutable::parse($date, $zone);
+            $report = CarbonImmutable::parse($date, 'Asia/Shanghai')->addDay()->addMinutes(10);
+            $events = [[$report, 'xboard:statistics']];
+            for ($hour = 0; $hour < 24; $hour++) {
+                $events[] = [$midnight->addHours($hour)->addMinutes(5), null];
+            }
+            // The schedule runs on the hour, whatever the local clock does.
+            for ($hour = 1; $hour <= 40; $hour++) {
+                $events[] = [$midnight->addHours($hour), 'xboard:statistics --traffic'];
+            }
+            usort($events, fn ($a, $b) => $a[0] <=> $b[0]);
+            foreach ($events as [$time, $command]) {
+                $this->travelTo($time);
+                if ($command) {
+                    // The command reads PHP's clock, which travelTo does not change.
+                    $command === 'xboard:statistics' ? $this->report($date) : $this->artisan($command)->assertOk();
+                } else {
+                    (new StatServerJob(['id' => 1, 'rate' => 1], [1 => [600, 400]], 'vless'))->handle();
+                }
+            }
+            $row = Stat::where('record_at', strtotime($date))->sole();
+            $this->assertSame(24000, (int) $row->transfer_used_total, $zone);
+        }
+    }
+
+    public function test_the_daily_total_is_refreshed_every_hour(): void
+    {
+        $events = array_filter(app(Schedule::class)->events(),
+            fn ($event) => str_contains($event->command, 'xboard:statistics --traffic'));
+        $this->assertSame(['0 * * * *'], array_values(array_map(fn ($event) => $event->expression, $events)));
+    }
+
+    private function report(string $date): void
+    {
+        $service = new StatisticalService();
+        $service->setStartAt(strtotime($date));
+        $service->setEndAt(strtotime($date) + 86400);
+        Stat::create($service->generateStatData() + ['record_at' => strtotime($date), 'record_type' => 'd']);
     }
 }
