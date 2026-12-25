@@ -17,7 +17,7 @@ class OrderHandleJob implements ShouldQueue
     protected $tradeNo;
 
     public $tries = 3;
-    public $timeout = 5;
+    public $timeout = 60; // Timing out an order may ask the payment gateway first.
     /**
      * Create a new job instance.
      *

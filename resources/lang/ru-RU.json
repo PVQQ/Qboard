@@ -1,6 +1,7 @@
 {
     "Article does not exist": "Статья не существует",
     "Cancel failed": "Ошибка отмены",
+    "Payment is still being confirmed, please try again later": "Платёж ещё подтверждается, повторите попытку позже",
     "Close failed": "Ошибка закрытия",
     "Coupon cannot be empty": "Купон не может быть пустым",
     "Coupon failed": "Ошибка купона",
