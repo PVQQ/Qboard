@@ -132,7 +132,8 @@ class Helper
 
         $normalizeDomain = static function (string $domain): string {
             $domain = trim($domain);
-            $ascii = idn_to_ascii(
+            // PHP 8.4 throws an error for an empty domain, such as after the last comma of the list.
+            $ascii = $domain === '' ? false : idn_to_ascii(
                 $domain,
                 IDNA_USE_STD3_RULES | IDNA_CHECK_BIDI | IDNA_CHECK_CONTEXTJ | IDNA_NONTRANSITIONAL_TO_ASCII,
                 INTL_IDNA_VARIANT_UTS46
