@@ -3,12 +3,11 @@
 namespace App\Http\Middleware;
 
 use App\Models\AdminAuditLog;
+use App\Support\AuditRedactor;
 use Closure;
 
 class RequestLog
 {
-    private const SENSITIVE_KEYS = ['password', 'token', 'secret', 'key', 'api_key'];
-
     public function handle($request, Closure $next)
     {
         if ($request->method() !== 'POST') {
@@ -24,12 +23,7 @@ class RequestLog
             }
 
             $action = $this->resolveAction($request->path());
-            $data = collect($request->all())->except(self::SENSITIVE_KEYS)->toArray();
-
-            // Payment configuration contains API keys and webhook signing secrets.
-            if ($request->is('*/payment/save')) {
-                unset($data['config']);
-            }
+            $data = AuditRedactor::clean($request->all(), $action);
 
             AdminAuditLog::insert([
                 'admin_id' => $admin->id,
