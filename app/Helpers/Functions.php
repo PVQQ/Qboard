@@ -63,7 +63,9 @@ if (!function_exists('source_base_url')) {
 
         if ($referer) {
             $parsedUrl = parse_url($referer);
-            if (isset($parsedUrl['scheme']) && isset($parsedUrl['host'])) {
+            // Payment plugins sign this address, so text such as "x&trade_status=..." must not pass as a host.
+            if (in_array($parsedUrl['scheme'] ?? null, ['http', 'https'], true)
+                && preg_match('/^(\[[0-9a-f:.]+\]|[a-z0-9._-]+)$/iD', $parsedUrl['host'] ?? '')) {
                 $baseUrl = $parsedUrl['scheme'] . '://' . $parsedUrl['host'];
                 if (isset($parsedUrl['port'])) {
                     $baseUrl .= ':' . $parsedUrl['port'];

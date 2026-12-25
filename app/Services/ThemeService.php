@@ -134,6 +134,8 @@ class ThemeService
                 throw new Exception('Theme name not configured');
             }
 
+            $this->assertFolderName($config['name']);
+
             if (in_array($config['name'], self::SYSTEM_THEMES)) {
                 throw new Exception('Cannot upload theme with same name as system theme');
             }
@@ -243,6 +245,8 @@ class ThemeService
                 throw new Exception('Current theme cannot be deleted');
             }
 
+            $this->assertFolderName($theme);
+
             $themePath = base_path(self::USER_THEME_DIR . $theme);
             if (!File::exists($themePath)) {
                 throw new Exception('Theme not found');
@@ -256,6 +260,14 @@ class ThemeService
         } catch (Exception $e) {
             Log::error('Theme deletion failed', ['theme' => $theme, 'error' => $e->getMessage()]);
             throw $e;
+        }
+    }
+
+    /** A name such as ".." would replace or delete folders outside the theme directory. */
+    private function assertFolderName(string $name): void
+    {
+        if (basename($name) !== $name || in_array($name, ['.', '..'], true) || str_contains($name, '\\')) {
+            throw new Exception('Invalid theme name');
         }
     }
 

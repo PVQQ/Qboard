@@ -90,8 +90,11 @@ class RegisterService
                 return [false, [422, __('Email verification code cannot be empty')]];
             }
 
-            $cachedEmailCode = Cache::get(CacheKey::get('EMAIL_VERIFY_CODE', $emailIdentity));
-            if ($cachedEmailCode === null || !hash_equals((string) $cachedEmailCode, (string) $emailCode)) {
+            $emailCodes = app(EmailCodeService::class);
+            if ($emailCodes->tooManyFailures($emailIdentity)) {
+                return [false, [429, __('Too many incorrect codes, please try again later')]];
+            }
+            if (!$emailCodes->check($emailIdentity, (string) $emailCode)) {
                 return [false, [400, __('Incorrect email verification code')]];
             }
         }
@@ -185,7 +188,7 @@ class RegisterService
 
         // 清除邮箱验证码
         if ((int) admin_setting('email_verify', 0)) {
-            Cache::forget(CacheKey::get('EMAIL_VERIFY_CODE', $email));
+            app(EmailCodeService::class)->forget($email);
         }
 
         // 更新最近登录时间

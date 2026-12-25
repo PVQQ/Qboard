@@ -45,7 +45,7 @@ class Helper
 
     public static function generateOrderNo(): string
     {
-        $randomChar = mt_rand(10000, 99999);
+        $randomChar = random_int(10000, 99999);
         return date('YmdHms') . substr(microtime(), 2, 6) . $randomChar;
     }
 
@@ -76,10 +76,10 @@ class Helper
         }
 
         $charsLen = count($chars) - 1;
-        shuffle($chars);
         $str = '';
         for ($i = 0; $i < $len; $i++) {
-            $str .= $chars[mt_rand(0, $charsLen)];
+            // These become coupon and invitation codes, so they must not be predictable.
+            $str .= $chars[random_int(0, $charsLen)];
         }
         return $str;
     }
@@ -95,12 +95,32 @@ class Helper
     public static function multiPasswordVerify($algo, $salt, $password, $hash)
     {
         switch($algo) {
-            case 'md5': return md5($password) === $hash;
-            case 'sha256': return hash('sha256', $password) === $hash;
-            case 'md5salt': return md5($password . $salt) === $hash;
-            case 'sha256salt': return hash('sha256', $password . $salt) === $hash;
+            case 'md5': return hash_equals((string) $hash, md5($password));
+            case 'sha256': return hash_equals((string) $hash, hash('sha256', $password));
+            case 'md5salt': return hash_equals((string) $hash, md5($password . $salt));
+            case 'sha256salt': return hash_equals((string) $hash, hash('sha256', $password . $salt));
             default: return password_verify($password, $hash);
         }
+    }
+
+    /** Checks the HMAC a payment gateway sent with a callback. An empty secret never matches. */
+    public static function validSignature(
+        string $payload,
+        mixed $secret,
+        mixed $signature,
+        string $prefix = '',
+        string $algorithm = 'sha256',
+    ): bool {
+        return is_string($secret) && $secret !== '' && is_string($signature)
+            && hash_equals($prefix . hash_hmac($algorithm, $payload, $secret), $signature);
+    }
+
+    /** The site currency as the code a payment gateway expects. */
+    public static function siteCurrency(): string
+    {
+        $currency = strtoupper(trim((string) admin_setting('currency', 'CNY')));
+
+        return in_array($currency, ['', 'RMB', '¥', '元'], true) ? 'CNY' : $currency;
     }
 
     public static function emailSuffixVerify($email, $suffixs)
@@ -112,7 +132,8 @@ class Helper
 
         $normalizeDomain = static function (string $domain): string {
             $domain = trim($domain);
-            $ascii = idn_to_ascii(
+            // PHP 8.4 throws an error for an empty domain, such as after the last comma of the list.
+            $ascii = $domain === '' ? false : idn_to_ascii(
                 $domain,
                 IDNA_USE_STD3_RULES | IDNA_CHECK_BIDI | IDNA_CHECK_CONTEXTJ | IDNA_NONTRANSITIONAL_TO_ASCII,
                 INTL_IDNA_VARIANT_UTS46
