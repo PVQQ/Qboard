@@ -103,7 +103,7 @@ function BoardMerge({separate, onMerged}) {
 }
 
 /** Lists the translations of a saved article or page. */
-function BoardTranslations({type, item, category, variables, membersOnly}) {
+function BoardTranslations({type, item, variables, membersOnly}) {
     const el = H.createElement;
     const [rows, setRows] = H.useState(null), [settings, setSettings] = H.useState(null), [editing, setEditing] = H.useState(null);
     const load = () => Promise.all([boardTranslation.fetch(type, item), boardTranslation.settings()])
@@ -133,19 +133,19 @@ function BoardTranslations({type, item, category, variables, membersOnly}) {
                 onClick:() => (!row.edited || window.confirm(boardText('重新翻译会覆盖你的修改，确定吗？', 'A new translation replaces your changes. Go on?', 'Новый перевод заменит ваши правки. Продолжить?'))) && renew(row.language)},
                 boardText('重新翻译', 'Translate again', 'Перевести заново')))))
             : el('p', {className:'text-xs text-muted-foreground'}, boardText('尚未设置翻译服务，其他语言的用户会看到原文。', 'Translation is not set up. Members with other languages see the original.', 'Перевод не настроен. Участники с другим языком видят оригинал.')),
-        editing && el(BoardTranslationForm, {type, item, category, variables, membersOnly, row:editing, onClose:saved => { setEditing(null); if (saved) load(); }}));
+        editing && el(BoardTranslationForm, {type, item, variables, membersOnly, row:editing, onClose:saved => { setEditing(null); if (saved) load(); }}));
 }
-function BoardTranslationForm({type, item, category, row, variables, membersOnly, onClose}) {
+function BoardTranslationForm({type, item, row, variables, membersOnly, onClose}) {
     const el = H.createElement, render = H.useMemo(() => new d1t({html:true}), []);
     const [title, setTitle] = H.useState(row.title), [body, setBody] = H.useState(row.body), [group, setGroup] = H.useState(null);
     H.useEffect(() => {
-        if (category) boardTranslation.fetch('category', category).then(rows => {
+        if (type === 'article') boardTranslation.fetch('category', item).then(rows => {
             const name = rows.find(({language}) => language === row.language)?.title;
             if (name != null) setGroup({name, saved:name});
         }, () => {});
     }, []);
     const [busy, save] = useBoardAction(async () => {
-        if (group && group.name !== group.saved) await boardTranslation.save({type:'category', item:category, language:row.language, title:group.name});
+        if (group && group.name !== group.saved) await boardTranslation.save({type:'category', item, language:row.language, title:group.name});
         if (title !== row.title || body !== row.body) await boardTranslation.save({type, item, language:row.language, title, body});
         gE.success(boardText('译文已保存。', 'The translation is saved.', 'Перевод сохранён.'));
         onClose(true);
@@ -172,6 +172,6 @@ function BoardTranslateSwitch({value, onChange}) {
             : boardText('仅使用该语言的用户会看到。', 'Only members who use its language see it.', 'Её видят только участники с этим языком.')));
 }
 function BoardArticleTranslations({form}) {
-    const {id, translate, category} = form.watch();
-    return id && translate ? H.createElement(BoardTranslations, {type:'article', item:String(id), category, variables:BoardArticleVariables(), membersOnly:true}) : null;
+    const [id, translate] = form.watch(['id', 'translate']);
+    return id && translate ? H.createElement(BoardTranslations, {type:'article', item:String(id), variables:BoardArticleVariables(), membersOnly:true}) : null;
 }

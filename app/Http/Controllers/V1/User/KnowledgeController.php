@@ -87,7 +87,7 @@ class KnowledgeController extends Controller
         $shared = $articles->where('translate', true);
         $found = $this->translations->find([
             ...$shared->map(TranslationSource::article(...)),
-            ...$shared->unique('category')->map(TranslationSource::category(...)),
+            ...$shared->uniqueStrict('category')->map(TranslationSource::category(...)),
         ], $language);
 
         return $articles->map(function (Knowledge $article) use ($found, $language) {

@@ -55,7 +55,7 @@ const sent = [];
         await page.keyboard.type('。');
         await last('保存译文');
         assert.deepEqual(sent.slice(-2), [
-            ['translation/save', {type:'category', item:'Start', language:'zh-CN', title:'入门'}],
+            ['translation/save', {type:'category', item:'5', language:'zh-CN', title:'入门'}],
             // The HTML of the service became Markdown.
             ['translation/save', {type:'article', item:'5', language:'zh-CN', title:'第一步', body:'你好 [链接](/a)。\n\n```\nx\n```\n'}],
         ]);

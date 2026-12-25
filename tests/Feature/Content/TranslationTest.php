@@ -207,6 +207,22 @@ class TranslationTest extends ContentTestCase
             && $request['source'] === 'zh-CN' && $request['target'] === 'zh-TW' && !str_contains($request->url(), 'secret'));
     }
 
+    public function test_categories_that_differ_only_in_case_do_not_start_over_and_over(): void
+    {
+        $this->useModel();
+        $this->fakeModel();
+        $article = $this->article(['category' => 'Windows']);
+        $this->article(['category' => 'windows', 'title' => 'Second']);
+        $this->translate();
+        $this->assertSame([], app(TranslationService::class)->pending());
+        // Another original language needs another translation, here of the article and of its category.
+        $article->update(['language' => 'ru-RU']);
+        $this->assertCount(2, app(TranslationService::class)->pending());
+        $this->signIn(admin:true);
+        $this->postJson($this->admin('/translation/save'), ['type' => 'category', 'item' => $article->id, 'language' => 'ja-JP', 'title' => 'W'])->assertOk();
+        $this->assertSame('W', $this->read($article, 'language=ja-JP')['category']);
+    }
+
     public function test_separate_articles_become_one(): void
     {
         $english = $this->article(['translate' => false]);

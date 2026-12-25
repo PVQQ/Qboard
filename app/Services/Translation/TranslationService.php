@@ -92,7 +92,7 @@ final class TranslationService
         $articles = Knowledge::query()->where('translate', true)->where('show', true)->latest('updated_at')->get();
 
         return [
-            ...$articles->unique('category')->map(TranslationSource::category(...)),
+            ...$articles->sortBy('id')->uniqueStrict('category')->map(TranslationSource::category(...)),
             ...Page::query()->where('translate', true)->where('show', true)->get()->map(TranslationSource::page(...)),
             ...$articles->map(TranslationSource::article(...)),
         ];
@@ -106,7 +106,7 @@ final class TranslationService
             $documents['body'] = TranslatableDocument::markdown($source->fields['body']);
         }
         $parts = array_unique(array_merge(...array_values(array_map(static fn ($document) => $document->parts(), $documents))));
-        $names = array_combine($parts, array_map(static fn (string $part) => md5($part), $parts));
+        $names = array_combine($parts, array_map(static fn (string $part) => md5($source->language . $part), $parts));
 
         $row = Translation::firstOrNew(['type' => $source->type, 'item' => $source->item, 'language' => $language]);
         $done = array_intersect_key($row->segments ?? [], array_flip($names));

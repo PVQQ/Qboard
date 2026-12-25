@@ -47,7 +47,11 @@ function toDocument(html, schema) {
         if (special && page.body.contains(element)) element.replaceWith(keep(element.outerHTML));
     });
     // HTML ends a block of code with a line break that is not part of the code.
-    page.body.querySelectorAll('pre').forEach(block => { block.textContent = block.textContent.replace(/\n$/, ''); });
+    page.body.querySelectorAll('pre').forEach(block => {
+        const language = block.querySelector('code[class^="language-"]')?.className.slice(9);
+        if (language) block.dataset.language = language;
+        block.textContent = block.textContent.replace(/\n$/, '');
+    });
     return DocumentParser.fromSchema(schema).parse(page.body);
 }
 

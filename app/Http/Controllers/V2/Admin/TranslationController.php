@@ -152,13 +152,13 @@ class TranslationController extends Controller
         return $this->success(true);
     }
 
+    /** The item is the id of an article, also for its category, or the name of a page. */
     private function source(Request $request): TranslationSource
     {
         $request->validate(['type' => ['required', Rule::in(['article', 'category', 'page'])], 'item' => 'required']);
         $item = $request->input('item');
         $source = match ($request->input('type')) {
-            'article' => Knowledge::find($item),
-            'category' => Knowledge::where('category', $item)->where('translate', true)->first(),
+            'article', 'category' => Knowledge::find($item),
             'page' => Page::where('slug', $item)->first(),
         };
         if (!$source) {
