@@ -98,6 +98,8 @@
     "Current product is sold out": "Товар распродан",
     "There are too many password errors, please try again after :minute minutes.": "Слишком много ошибок пароля, попробуйте через :minute минут",
     "Reset failed, Please try again later": "Ошибка сброса, попробуйте позже",
+    "Too many incorrect codes, please try again later": "Слишком много неверных кодов, попробуйте позже",
+    "Mail login is not available, please contact support": "Вход по почте недоступен, обратитесь в поддержку",
     "Subscribe": "Подписаться",
     "User Information": "Информация о пользователе",
     "Username": "Имя пользователя",
