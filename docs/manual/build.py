@@ -176,8 +176,9 @@ for position, slug in enumerate(ORDER):
     page(slug, title, content)
     for name, heading, texts in sections:
         text = ' '.join(' '.join(texts).split())
-        if heading or text:
-            search.append([f'{slug}.html' + (f'#{name}' if name else ''), heading or title, title if heading else '', text])
+        # The first section indexes the chapter title even when there is no introduction.
+        search.append([f'{slug}.html' + (f'#{name}' if name else ''), heading or title, title if heading else '', text])
+assert {row[0] for row in search if '#' not in row[0]} == {f'{slug}.html' for slug in ORDER}
 page('index', '', home())
 (OUT / 'search.js').write_text('const manual = ' + json.dumps(search, ensure_ascii=False, separators=(',', ':')).replace('<', r'\u003c')
                                + ';\n', encoding='utf-8')
