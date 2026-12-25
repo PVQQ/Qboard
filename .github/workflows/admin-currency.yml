@@ -35,6 +35,12 @@ jobs:
           extensions: bcmath, curl, intl, mbstring, redis, pdo_sqlite, zip
           coverage: none
       - run: composer install --prefer-dist --no-interaction --no-scripts --no-progress
+      - name: Check that the editor and the member pages are built from their sources
+        run: |
+          npm ci --ignore-scripts --prefix resources/editor
+          npm run build --prefix resources/editor
+          git add --intent-to-add public/assets/editor resources/theme
+          git diff --exit-code -- public/assets/editor resources/theme
       - name: Check the pinned bundle and render the dashboard in Chrome
         run: |
           touch database/test.sqlite
