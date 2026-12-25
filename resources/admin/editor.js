@@ -39,14 +39,14 @@ function boardFeatureLine({feature, support}) {
     const text = feature.replace(/\{\{\w+\}\}|[\\`*_[\]<>~&]/g, part => part.startsWith('{{') ? part : '\\' + part);
     return support ? '- ' + text : '- ~~' + text + '~~';
 }
-function BoardFeatureList({text, onChange, height}) {
+function BoardFeatureList({text, onChange}) {
     const el = H.createElement, box = H.useRef(null);
     const items = boardFeatures(text) || [], set = next => onChange(next.length ? JSON.stringify(next) : '');
     const change = (index, part) => set(items.map((item, at) => at === index ? {...item, ...part} : item));
     const add = () => { set([...items, {feature:'', support:true}]); setTimeout(() => [...box.current.querySelectorAll('input[type=text]')].pop()?.focus()); };
     const move = (index, by) => { const next = [...items]; next.splice(index + by, 0, ...next.splice(index, 1)); set(next); };
     const action = (label, sign, onClick, disabled) => el(Lf, {type:'button', variant:'ghost', size:'icon', className:'h-8 w-8', title:label, 'aria-label':label, onClick, disabled}, sign);
-    return el('div', {ref:box, className:'space-y-2 overflow-y-auto p-4', style:{maxHeight:height}},
+    return el('div', {ref:box, className:'space-y-2 p-4'},
         items.map((item, index) => el('div', {key:index, className:'flex items-center gap-2'},
             el('label', {className:'flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground'},
                 el(oZt, {checked:item.support, onCheckedChange:support => change(index, {support})}), boardText('包含', 'Included', 'Входит')),
@@ -59,14 +59,16 @@ function BoardFeatureList({text, onChange, height}) {
         el(Lf, {type:'button', variant:'outline', size:'sm', className:'h-8', onClick:add}, boardText('添加一项', 'Add a feature', 'Добавить')));
 }
 
+/** Each open editor adds a function here that hands over the last keystrokes at once. */
+const boardEditors = new Set();
 /**
  * Edits Markdown the way it will look, or as code.
  * variables: [[text, label]] that can be put into the text. membersOnly: offers a part for members with a subscription.
- * onText: turns HTML that has no look of its own into text at the start, and gets the result.
+ * layout(tools, text) places the controls and the text on a page. Without it, they form a box.
  */
-function BoardEditor({value, onChange, render, label, height = 420, plan = false, variables = [], membersOnly = false, onText = null}) {
+function BoardEditor({value, onChange, render, label, plan = false, variables = [], membersOnly = false, layout = null}) {
     const el = H.createElement, text = value || '';
-    const root = H.useRef(null), code = H.useRef(null), editor = H.useRef(null), own = H.useRef(text), change = H.useRef(null), converted = H.useRef(false);
+    const root = H.useRef(null), code = H.useRef(null), editor = H.useRef(null), own = H.useRef(text), change = H.useRef(null);
     const usual = content => plan && boardFeatures(content) ? 'list' : 'visual';
     // A new object loads the text again.
     const [view, setView] = H.useState(() => ({mode:usual(text)}));
@@ -89,12 +91,7 @@ function BoardEditor({value, onChange, render, label, height = 420, plan = false
         })).then(result => {
             if (closed) return result && result.destroy();
             editor.current = made = result;
-            if (onText && !converted.current && made.hasHtml()) {
-                made.makeEditable(true);
-                made.flush();
-                onText(own.current);
-            }
-            converted.current = true;
+            boardEditors.add(made.flush);
             report();
         }).catch(error => {
             console.error(error);
@@ -103,7 +100,9 @@ function BoardEditor({value, onChange, render, label, height = 420, plan = false
         return () => {
             closed = true;
             editor.current = null;
-            if (made) made.destroy();
+            if (!made) return;
+            boardEditors.delete(made.flush);
+            made.destroy();
         };
     }, [view]);
 
@@ -126,17 +125,17 @@ function BoardEditor({value, onChange, render, label, height = 420, plan = false
     const modes = [['visual', boardText('可视化', 'Visual', 'Визуально')],
         plan && ['list', boardText('功能列表', 'Feature list', 'Список'), !boardFeatures(text) && !boardListFeatures(text)],
         ['code', boardText('代码', 'Code', 'Код')]].filter(Boolean);
-    return el('div', {className:'overflow-hidden rounded-md border border-input text-sm focus-within:ring-1 focus-within:ring-ring', style:{fontFamily:'ui-sans-serif, system-ui, sans-serif'}},
-        el('div', {className:'flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 p-2'},
-            el('div', {className:'flex gap-1', role:'group', 'aria-label':label}, modes.map(([mode, name, disabled]) =>
-                el(Lf, {key:mode, type:'button', size:'sm', className:'h-7 px-3 text-xs', variant:mode === view.mode ? 'secondary' : 'ghost', 'aria-pressed':mode === view.mode, disabled:!!disabled,
-                    title:disabled ? boardText('仅适用于纯列表内容', 'Only for a text that is a plain list', 'Только для простого списка') : undefined, onClick:() => show(mode)}, name))),
-            view.mode !== 'list' && (membersOnly || variables.length > 0) && el('select', {
-                className:'h-7 rounded-md border border-input bg-background px-2 text-xs', style:{width:'9rem'}, value:'', disabled:view.mode === 'visual' && !state.ready,
-                'aria-label':boardText('插入', 'Insert', 'Вставить'), onChange:event => insert(event.target.value)},
-                el('option', {value:'', disabled:true}, boardText('插入…', 'Insert…', 'Вставить…')),
-                membersOnly && el('option', {value:'members'}, boardText('仅有效订阅用户可见的内容', 'Part for members with a subscription', 'Часть для пользователей с подпиской')),
-                variables.map(([name, title]) => el('option', {key:name, value:name}, title)))),
+    const tools = el(H.Fragment, null,
+        el('div', {className:'flex gap-1', role:'group', 'aria-label':label}, modes.map(([mode, name, disabled]) =>
+            el(Lf, {key:mode, type:'button', size:'sm', className:'h-8 px-3 text-xs', variant:mode === view.mode ? 'secondary' : 'ghost', 'aria-pressed':mode === view.mode, disabled:!!disabled,
+                title:disabled ? boardText('仅适用于纯列表内容', 'Only for a text that is a plain list', 'Только для простого списка') : undefined, onClick:() => show(mode)}, name))),
+        view.mode !== 'list' && (membersOnly || variables.length > 0) && el('select', {
+            className:'h-8 rounded-md border border-input bg-background px-2 text-xs', style:{width:'9rem'}, value:'', disabled:view.mode === 'visual' && !state.ready,
+            'aria-label':boardText('插入', 'Insert', 'Вставить'), onChange:event => insert(event.target.value)},
+            el('option', {value:'', disabled:true}, boardText('插入…', 'Insert…', 'Вставить…')),
+            membersOnly && el('option', {value:'members'}, boardText('仅有效订阅用户可见的内容', 'Part for members with a subscription', 'Часть для пользователей с подпиской')),
+            variables.map(([name, title]) => el('option', {key:name, value:name}, title))));
+    const content = el(H.Fragment, null,
         state.html && view.mode === 'visual' && el('div', {className:'flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-3 py-1.5 text-xs text-muted-foreground'},
             boardText('部分内容是 HTML。转为文本后即可直接编辑，文字、链接、图片和表格会保留，颜色和布局会丢失。',
                 'Some of this is HTML. As text it is easier to edit. Text, links, pictures and tables stay. Colors and layout are lost.',
@@ -144,11 +143,16 @@ function BoardEditor({value, onChange, render, label, height = 420, plan = false
             el(Lf, {type:'button', variant:'outline', size:'sm', className:'h-7 text-xs', onClick:() => editor.current.makeEditable()}, boardText('全部转为文本', 'Turn all of it into text', 'Превратить всё в текст'))),
         view.failed && el('p', {className:'border-b px-3 py-1.5 text-xs text-muted-foreground'},
             boardText('可视化编辑器未能加载，请刷新页面后重试。', 'The visual editor did not load. Reload the page to try again.', 'Визуальный редактор не загрузился. Обновите страницу.')),
-        view.mode === 'visual' ? el('div', {key:'visual', style:{height, overflowY:'auto'}},
+        view.mode === 'visual' ? el('div', {key:'visual', style:layout ? undefined : {minHeight:'20rem'}},
             !state.ready && el('p', {className:'p-4 text-muted-foreground'}, boardText('正在加载编辑器…', 'Loading the editor…', 'Редактор загружается…')), el('div', {ref:root}))
-            : view.mode === 'list' ? el(BoardFeatureList, {key:'list', text, onChange:next => change.current(next), height})
+            : view.mode === 'list' ? el(BoardFeatureList, {key:'list', text, onChange:next => change.current(next)})
             : el('textarea', {key:'code', ref:code, value:text, spellCheck:false, 'aria-label':label, onChange:event => change.current(event.target.value),
-                className:'w-full bg-transparent p-4 font-mono text-xs outline-none', style:{display:'block', height, resize:'none'}}));
+                className:layout ? 'board-edit-code' : 'w-full bg-transparent p-4 font-mono text-xs outline-none', style:layout ? undefined : {display:'block', height:'20rem', resize:'vertical'}}));
+    const font = {fontFamily:'ui-sans-serif, system-ui, sans-serif'};
+    if (layout) return layout(tools, el('div', {className:'text-sm', style:font}, content));
+    // "clip" keeps the round corners, and the buttons still stay in view on a long text.
+    return el('div', {className:'rounded-md border border-input text-sm focus-within:ring-1 focus-within:ring-ring', style:{...font, overflow:'clip'}},
+        el('div', {className:'flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 p-2'}, tools), content);
 }
 
 /** What App\Http\Controllers\V1\User\KnowledgeController fills in for each member. */

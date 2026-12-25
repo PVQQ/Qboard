@@ -22,3 +22,37 @@ function BoardPrices({prices, t}) {
             el('dt', {className:'text-xs text-muted-foreground'}, t('plan.columns.price_period.' + period)),
             el('dd', {className:'font-medium', style:{fontVariantNumeric:'tabular-nums'}}, xboardMoney.symbol + Number(prices[period]).toFixed(2)))));
 }
+
+/** The form of the bundle, on a page of its own. It takes the plan from this context. */
+function BoardPlanPage() {
+    const id = useBoardId(), shown = H.useRef(null);
+    const [plan, setPlan] = H.useState(null), [ready, setReady] = H.useState(!id), [done, setDone] = H.useState(false);
+    H.useEffect(() => {
+        if (shown.current === id) return;
+        shown.current = id;
+        setReady(!id);
+        setPlan(null);
+        setDone(false);
+        if (id) RD().then(({data}) => data.find(plan => String(plan.id) === id)).catch(() => null).then(found => {
+            if (shown.current !== id) return;
+            if (!found) return HQe.navigate('/finance/plan', {replace:true});
+            // The form counts as changed when a period is missing here.
+            setPlan({...found, prices:Object.fromEntries(Object.keys(s6t.prices).map(period => [period, found.prices?.[period]]))});
+            setReady(true);
+        });
+    }, [id]);
+    const onSaved = (form, answer) => {
+        const saved = {...form.getValues(), id:plan ? plan.id : answer, force_update:false};
+        setPlan(saved);
+        setDone(true);
+        Z0e.invalidateQueries();
+        if (plan) return;
+        shown.current = String(saved.id);
+        boardMove('/finance/plan/edit/' + saved.id);
+    };
+    return ready && H.createElement(X3t.Provider, {value:{isOpen:true, editingPlan:plan, refreshData:onSaved, saved:done}}, H.createElement(l6t));
+}
+function BoardPlanShell({t, unsaved, busy, onSave, extraButtons, children}) {
+    useBoardGuard(() => unsaved);
+    return H.createElement(BoardEditPage, {back:'/finance/plan', backLabel:t('plan.title'), unsaved, saved:Q3t().saved, busy, onSave, extra:extraButtons}, H.createElement('div', {className:'px-4 md:px-0'}, children));
+}

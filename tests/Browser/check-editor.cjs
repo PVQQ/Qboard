@@ -12,7 +12,7 @@ const articles = [{id:1, title:'Old', body:article}, {id:2, title:'Html', body:[
     {id:3, title:'Table', body:'<table><tr><td>Port</td><td>1080</td></tr><tr><td>Mode</td><td>Rule</td></tr></table>\n<input value="x">\n<pre onclick="copy()">a\n&#10;b</pre>'},
     {id:4, title:'Tilde', body:'每天 5~10 GB，每月 100~200 GB'},
     {id:5, title:'More tables', body:`<table><tr><th>A</th><th align="right">B</th></tr><tr><td>1</td><td align="right">2</td></tr></table>\n${hours}\n<p><s>Windows</s> {{subscribeUrl}}</p>`}]
-    .map(item => ({...item, category:'Start', language:'zh-CN', show:true, translate:false, updated_at:1766600000}));
+    .map(item => ({...item, category:'Start', language:'zh-CN', show:true, all_languages:false, updated_at:1766600000}));
 const features = JSON.stringify([{feature:'Games', support:true}, {feature:'Router', support:false}]);
 const plan = {id:1, name:'Starter', tags:[], show:true, sell:true, renew:true, transfer_enable:100, prices:{monthly:5}, content:features, group:{id:1, name:'Basic'}, group_id:1};
 const saved = [], pictures = [];
@@ -23,20 +23,34 @@ const saved = [], pictures = [];
         if (path.endsWith('/plan/fetch')) return [plan];
         if (path.endsWith('/group/fetch')) return [plan.group];
         if (path.endsWith('/media/upload')) { pictures.push(request.postDataBuffer().toString('latin1')); return '/media/fixture.webp'; }
-        if (path.endsWith('/knowledge/save') || path.endsWith('/plan/save')) { saved.push(request.postDataJSON()); return true; }
+        if (path.endsWith('/knowledge/save') || path.endsWith('/plan/save')) {
+            const item = request.postDataJSON();
+            saved.push(item);
+            if (item.id) return true;
+            articles.push({...item, id:articles.length + 1, updated_at:1766600000});
+            return articles.length;
+        }
     }, async page => {
         const editor = page.locator('.ProseMirror');
+        const bar = page.locator('.board-edit-bar'), back = () => bar.getByRole('button').first().click();
         const open = async index => {
             await page.locator('tbody tr').nth(index).getByRole('button', {name:'编辑'}).first().click();
+            await page.waitForURL(/\/edit\/\d+$/);
             await editor.or(page.getByRole('switch', {name:'包含'}).first()).first().waitFor();
         };
         // No pause before it: a change must not get lost when the click on the button follows at once.
-        const save = async () => {
+        const send = async () => {
             const before = saved.length;
-            await page.getByRole('button', {name:'提交'}).click();
-            await page.getByRole('dialog').waitFor({state:'detached'});
+            await bar.getByRole('button', {name:'保存'}).click();
+            await bar.getByRole('status').getByText('已保存').waitFor();
             assert.equal(saved.length, before + 1);
             return saved.at(-1);
+        };
+        const save = async () => {
+            const sent = await send();
+            await back();
+            await page.locator('tbody tr').first().waitFor();
+            return sent;
         };
         const mode = name => page.getByRole('button', {name, exact:true}).click();
 
@@ -73,8 +87,8 @@ const saved = [], pictures = [];
 
         await page.getByRole('button', {name:/新增|添加/}).first().click();
         await editor.waitFor();
-        await page.locator('input[name=title]').fill('New');
-        await page.locator('input[name=category]').fill('Start');
+        await page.getByRole('textbox', {name:'标题'}).fill('New');
+        await page.getByRole('combobox', {name:'分类'}).fill('Start');
         await editor.click();
         await page.keyboard.type('Use ');
         const insert = page.getByRole('combobox', {name:'插入'});
@@ -99,6 +113,27 @@ const saved = [], pictures = [];
         await insert.selectOption('members');
         assert.equal((await save()).body.trimEnd(), ['Use {{subscribeUrl}}', '## Pictures', '![](/media/fixture.webp)', '<!--access start-->', 'Hidden', '<!--access end-->'].join('\n\n'));
         console.log('PASS writing, variables, a pasted picture and a part for members');
+
+        await page.getByRole('button', {name:/新增|添加/}).first().click();
+        await page.getByRole('textbox', {name:'标题'}).fill('Another');
+        await page.getByRole('combobox', {name:'分类'}).fill('Start');
+        await editor.click();
+        await page.keyboard.type('One');
+        await page.keyboard.press('Control+s');
+        // The same page goes on with the new article.
+        await page.waitForURL(/knowledge\/edit\/7$/);
+        assert.deepEqual(saved.at(-1), {id:null, title:'Another', category:'Start', body:'One\n', language:'zh-CN', all_languages:true, show:false});
+        await page.keyboard.type(' two');
+        await bar.getByText('未保存').waitFor();
+        const questions = [];
+        page.once('dialog', dialog => { questions.push(dialog.type()); dialog.dismiss(); });
+        await back();
+        await page.keyboard.press('Control+s');
+        await bar.getByText('已保存').waitFor();
+        assert.deepEqual([saved.at(-1).id, saved.at(-1).body.trim(), questions], ['7', 'One two', ['confirm']]);
+        await page.goBack();
+        await page.locator('tbody tr').filter({hasText:'Another'}).waitFor();
+        console.log('PASS a page of its own, which asks before a change gets lost');
 
         await page.getByRole('link', {name:'套餐管理', exact:true}).click();
         await open(0);
