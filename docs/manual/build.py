@@ -1,6 +1,7 @@
 """Build the manual for GitHub Pages from the Markdown files in docs/: python3 docs/manual/build.py public_manual"""
 import html
 import json
+import os
 import re
 import shutil
 import sys
@@ -137,6 +138,10 @@ def page(slug, title, content):
     text = (HERE / 'page.html').read_text(encoding='utf-8')
     for key, value in {'TITLE': esc(title) + ' · ' if title else '', 'NAV': nav, 'CONTENT': content, 'SOURCE': source, 'REPO': REPO}.items():
         text = text.replace('{{' + key + '}}', value)
+    # Keep the search index in sync with the published HTML across Pages caches.
+    revision = os.environ.get('GITHUB_SHA')
+    if revision:
+        text = text.replace('src="./search.js"', f'src="./search.js?v={quote(revision)}"')
     (OUT / f'{slug}.html').write_text(text, encoding='utf-8')
 
 
