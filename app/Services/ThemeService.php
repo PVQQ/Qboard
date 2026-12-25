@@ -388,10 +388,8 @@ class ThemeService
     public function refreshCurrentTheme(): bool
     {
         try {
-            $currentTheme = admin_setting('current_theme');
-            if (!$currentTheme) {
-                return false;
-            }
+            // A site that never changed its theme has no "current_theme".
+            $currentTheme = admin_setting('current_theme') ?: admin_setting('frontend_theme', 'Xboard');
 
             $this->cleanupThemeFiles($currentTheme);
 

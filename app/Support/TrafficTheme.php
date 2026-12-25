@@ -18,6 +18,14 @@ final class TrafficTheme
             'Qf(e.d/parseFloat(e.server_rate))' => 'boardTransfer(e,"d",Qf)',
             'columns:n,data:o.value,"scroll-x":600' => 'columns:n,data:o.value,"scroll-x":800',
         ];
+        $icons = '';
+        try {
+            $patches += ThemePages::patches($source);
+            $icons = ThemePages::icons();
+        } catch (\Throwable $e) {
+            // Members still get the theme with its own plan and guide pages.
+            Log::warning('The new plan and guide pages are not in use: ' . $e->getMessage());
+        }
         foreach ($patches as $from => $to) {
             if (substr_count($source, $from) !== 1) {
                 Log::warning('Review the traffic log in the bundled Xboard theme');
@@ -32,6 +40,6 @@ function boardTransfer(row, direction, format) {
     return raw != null ? format(raw) : rate > 0 ? format(row[direction]/rate) : '—';
 }
 JS;
-        File::replace($directory . '/assets/umi-traffic.js', strtr($source, $patches) . "\n" . $helper, 0644);
+        File::replace($directory . '/assets/umi-traffic.js', $icons . strtr($source, $patches) . "\n" . $helper, 0644);
     }
 }

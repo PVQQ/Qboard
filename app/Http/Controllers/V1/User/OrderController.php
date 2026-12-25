@@ -59,6 +59,19 @@ class OrderController extends Controller
         return $this->success(OrderResource::make($order));
     }
 
+    /** What the order would cost, with all discounts and the balance of the member. */
+    public function quote(OrderSave $request)
+    {
+        $request->validate(['plan_id' => 'exists:App\Models\Plan,id', 'coupon_code' => 'nullable|string']);
+
+        return $this->success(OrderService::quote(
+            User::findOrFail($request->user()->id),
+            Plan::findOrFail($request->input('plan_id')),
+            $request->input('period'),
+            $request->input('coupon_code')
+        ));
+    }
+
     public function save(OrderSave $request)
     {
         $request->validate([

@@ -34,6 +34,7 @@ class PlanResource extends JsonResource
             'sell' => (bool) $this->resource['sell'],
             'renew' => (bool) $this->resource['renew'],
             'reset_traffic_method' => $this->resource['reset_traffic_method'],
+            'reset_method' => $this->resetMethod(),
             'sort' => $this->resource['sort'],
             'created_at' => $this->resource['created_at'],
             'updated_at' => $this->resource['updated_at']
@@ -52,7 +53,7 @@ class PlanResource extends JsonResource
                 $price = $this->resource['prices'][$newPeriod] ?? null;
                 return [
                     $legacyPeriod => $price !== null
-                        ? (float) $price * self::PRICE_MULTIPLIER
+                        ? round((float) $price * self::PRICE_MULTIPLIER)
                         : null
                 ];
             })
@@ -98,6 +99,13 @@ class PlanResource extends JsonResource
         );
     }
 
+    /** The plan's own reset method, or the one of the site. */
+    private function resetMethod(): int
+    {
+        return (int) ($this->resource['reset_traffic_method']
+            ?? admin_setting('reset_traffic_method', Plan::RESET_TRAFFIC_MONTHLY));
+    }
+
     /**
      * Get reset method text
      *
@@ -105,12 +113,7 @@ class PlanResource extends JsonResource
      */
     protected function getResetMethodText(): string
     {
-        $method = $this->resource['reset_traffic_method'];
-        
-        if ($method === Plan::RESET_TRAFFIC_FOLLOW_SYSTEM) {
-            $method = admin_setting('reset_traffic_method', Plan::RESET_TRAFFIC_MONTHLY);
-        }
-        return match ($method) {
+        return match ($this->resetMethod()) {
             Plan::RESET_TRAFFIC_FIRST_DAY_MONTH => __('First Day of Month'),
             Plan::RESET_TRAFFIC_MONTHLY => __('Monthly'),
             Plan::RESET_TRAFFIC_NEVER => __('Never'),
