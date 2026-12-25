@@ -16,10 +16,12 @@ use App\Http\Controllers\V2\Admin\CouponController;
 use App\Http\Controllers\V2\Admin\GiftCardController;
 use App\Http\Controllers\V2\Admin\KnowledgeController;
 use App\Http\Controllers\V2\Admin\MediaController;
+use App\Http\Controllers\V2\Admin\PageController;
 use App\Http\Controllers\V2\Admin\PaymentController;
 use App\Http\Controllers\V2\Admin\SystemController;
 use App\Http\Controllers\V2\Admin\ThemeController;
 use App\Http\Controllers\V2\Admin\TrafficResetController;
+use App\Http\Controllers\V2\Admin\TranslationController;
 use Illuminate\Contracts\Routing\Registrar;
 
 class AdminRoute
@@ -211,6 +213,26 @@ class AdminRoute
             });
 
             $router->post('/media/upload', [MediaController::class, 'upload']);
+
+            // Terms, privacy policy and refund policy
+            $router->group([
+                'prefix' => 'page'
+            ], function ($router) {
+                $router->get('/fetch', [PageController::class, 'fetch']);
+                $router->post('/save', [PageController::class, 'save']);
+            });
+
+            // Translations of articles and pages
+            $router->group([
+                'prefix' => 'translation'
+            ], function ($router) {
+                $router->get('/settings', [TranslationController::class, 'settings']);
+                $router->post('/settings', [TranslationController::class, 'saveSettings']);
+                $router->get('/fetch', [TranslationController::class, 'fetch']);
+                $router->post('/save', [TranslationController::class, 'save']);
+                $router->post('/renew', [TranslationController::class, 'renew']);
+                $router->post('/merge', [TranslationController::class, 'merge']);
+            });
 
             // Payment  
             $router->group([

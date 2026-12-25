@@ -8,8 +8,8 @@ $box = $frame . 'Q.jsx(f2t,{style:{height:"400px"},value:e.value,renderHTML:e=>l
 return [
     'children:r("form.fields.content.label")}),Q.jsx(Yy,{children:' . $box =>
         'children:r("form.fields.content.label")}),Q.jsx(Yy,{children:Q.jsx(BoardEditor,{value:e.value,onChange:e.onChange,render:e=>l.render(e),label:r("form.fields.content.label")})',
-    'children:r("form.content")}),Q.jsx(Yy,{children:' . $box =>
-        'children:r("form.content")}),Q.jsx(Yy,{children:Q.jsx(BoardEditor,{value:e.value,onChange:e.onChange,render:e=>l.render(e),label:r("form.content"),variables:BoardArticleVariables(),membersOnly:!0})',
+    'children:r("form.content")}),Q.jsx(Yy,{children:' . $box . '}),Q.jsx(Qy,{className:"text-[10px]"})]})})' =>
+        'children:r("form.content")}),Q.jsx(Yy,{children:Q.jsx(BoardEditor,{value:e.value,onChange:e.onChange,render:e=>l.render(e),label:r("form.content"),variables:BoardArticleVariables(),membersOnly:!0})}),Q.jsx(Qy,{className:"text-[10px]"})]})}),Q.jsx(BoardArticleTranslations,{form:a})',
     'Q.jsx(f2t,{style:{height:"300px"},value:e.value||"",renderHTML:e=>u.render(e),onChange:({text:t})=>e.onChange(t),' . $options . ',className:"rounded-md border"})' =>
         'Q.jsx(BoardEditor,{value:e.value,onChange:e.onChange,render:e=>u.render(e),label:c("plan.form.content.label"),height:320,plan:!0,variables:BoardPlanVariables()})',
     // This text was missing in the other languages.

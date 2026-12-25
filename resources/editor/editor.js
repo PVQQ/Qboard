@@ -46,6 +46,8 @@ function toDocument(html, schema) {
             || [...element.attributes].some(({name, value}) => name.startsWith('on') || /^\s*javascript:/i.test(value));
         if (special && page.body.contains(element)) element.replaceWith(keep(element.outerHTML));
     });
+    // HTML ends a block of code with a line break that is not part of the code.
+    page.body.querySelectorAll('pre').forEach(block => { block.textContent = block.textContent.replace(/\n$/, ''); });
     return DocumentParser.fromSchema(schema).parse(page.body);
 }
 

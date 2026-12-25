@@ -1,23 +1,22 @@
 <?php
 
-// The article list. BoardKnowledgeColumns and the other components are in library.js.
+// The list and the form of articles. The components are in library.js and translation.js.
 return [
-    // The toolbar was wider than a small window.
-    'className:"flex flex-wrap items-center gap-2 sm:flex-nowrap",children:[Q.jsx(X2t,{refreshData:t})' =>
-        'className:"flex flex-wrap items-center gap-2",children:[Q.jsx(X2t,{refreshData:t})',
-    // The sort order is saved for the whole list, so sorting needs the whole list in its own order.
-    'gE.success("排序保存成功")}):o(!0)},_=NGt({data:a,columns:e4t(' =>
-        'gE.success(boardText("排序保存成功","Order saved","Порядок сохранён"))}):(n([]),r([]),o(!0))},_=NGt({data:a,columns:e4t(',
-    // The language tells translations of an article apart.
     '{accessorKey:"category",header:({column:e})=>Q.jsx(eQt,{column:e,title:n("columns.category")}),cell:({row:e})=>Q.jsx(nKt,{variant:"secondary",className:"max-w-[180px] truncate",children:e.getValue("category")}),enableSorting:!0,size:1800}' =>
         '...BoardKnowledgeColumns(n)',
-    's("columns.category"),options:Array.from(new Set(e.getCoreRowModel().rows.map(e=>e.getValue("category")))).map(e=>({label:e,value:e}))}),r&&Q.jsxs(' =>
-        's("columns.category"),options:Array.from(new Set(e.getCoreRowModel().rows.map(e=>e.getValue("category")))).map(e=>({label:e,value:e}))}),Q.jsx(Q2t,{column:e.getColumn("language"),title:s("form.language"),options:BoardLanguages(e,s)}),r&&Q.jsxs(',
-    // A copy is the quickest start for a translation. It stays hidden until it is ready.
-    's&&i.id&&ND(i.id).then(({data:e})=>{a.reset(e)})' =>
-        's&&(i.id||i.copyOf)&&ND(i.id||i.copyOf).then(({data:e})=>{a.reset(i.copyOf?{...e,id:null,show:!1}:e)})',
-    'children:n("form.edit")})]}),type:"edit",defaultFormValues:t.original}),Q.jsx(hQt,{title:n("messages.deleteConfirm"),description:n("messages.deleteDescription"),confirmText:n("messages.deleteButton"),variant:"destructive",onConfirm:async()=>{LD(' =>
-        'children:n("form.edit")})]}),type:"edit",defaultFormValues:t.original}),Q.jsx(BoardCopyArticle,{article:t.original,refreshData:e}),Q.jsx(hQt,{title:n("messages.deleteConfirm"),description:n("messages.deleteDescription"),confirmText:n("messages.deleteButton"),variant:"destructive",onConfirm:async()=>{LD(',
+    // The toolbar was wider than a small window.
+    'className:"flex flex-wrap items-center gap-2 sm:flex-nowrap",children:[Q.jsx(X2t,{refreshData:t})' =>
+        'className:"flex flex-wrap items-center gap-2",children:[Q.jsx(X2t,{refreshData:t}),Q.jsx(BoardTranslationSettings,{onSaved:t})',
+    // The sort order is saved for the whole list, so sorting needs the whole list in its own order.
+    'gE.success("排序保存成功")}):o(!0)},_=NGt({data:a,columns:e4t(' =>
+        'gE.success(boardText("排序保存成功","The order is saved.","Порядок сохранён."))}):(n([]),r([]),o(!0))},_=NGt({data:a,columns:e4t(',
+    'show:uy()}),Y2t={id:null,language:"zh-CN",category:"",title:"",body:"",show:!1}' =>
+        'show:uy(),translate:uy()}),Y2t={id:null,get language(){return boardOwnLanguage()},category:"",title:"",body:"",show:!1,translate:!0}',
     'r("form.description","发布或编辑知识库文章，支持多语言和 Markdown 格式。")' =>
-        'boardText("支持 Markdown 和 HTML。每种语言各写一篇文章。","Use Markdown or HTML. Write one article for each language.")',
+        'boardText("用户可在使用文档中看到已显示的文章。","Members find the articles that are shown under Knowledge.","Участники видят включённые статьи в разделе документации.")',
+    'Q.jsxs("div",{className:"grid gap-4 md:grid-cols-2",children:[Q.jsx($y,{control:a.control,name:"language"' =>
+        'Q.jsxs("div",{className:"grid gap-4 md:grid-cols-3",children:[Q.jsx($y,{control:a.control,name:"translate",render:({field:e})=>Q.jsx(BoardTranslateSwitch,{value:e.value,onChange:e.onChange})}),Q.jsx($y,{control:a.control,name:"language"',
+    'children:r("form.language")' => 'children:boardText("原文语言","Written in","Язык статьи")',
+    '{value:"ru-RU"}].map(e=>Q.jsx(Lzt,{value:e.value,className:"cursor-pointer font-mono text-xs",children:r(`languages.${e.value}`)},e.value))' =>
+        '{value:"ru-RU"},{value:"fa-IR"}].map(e=>Q.jsx(Lzt,{value:e.value,className:"cursor-pointer font-mono text-xs",children:boardLanguages[e.value]},e.value))',
 ];

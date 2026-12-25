@@ -13,11 +13,11 @@ const plans = [
 ];
 const guides = {
     Start:[{id:1, category:'Start', title:'First steps', updated_at:now, body:'# First steps\n\nHello <b>there</b>\n\n```\nsecret-link\n```'}],
-    Windows:[{id:2, category:'Windows', title:'Setup', updated_at:now, body:'Install the unicorn client.'}],
+    Windows:[{id:2, category:'Windows', title:'Setup', updated_at:now, body:'<div>\n<h1>Setup</h1>\n<p>Install the unicorn client.</p>\n</div>', translated_from:'zh-CN'}],
 };
 const user = {id:2, uuid:'fixture', email:'buyer@example.test', plan_id:1, expired_at:now + 86400 * 40, balance:0};
 
-async function member(test, {info = user, orders = []} = {}) {
+async function member(test, {info = user, orders = [], signedIn = true} = {}) {
     const html = execFileSync('php', ['tests/Browser/render-traffic.php'], {encoding:'utf8'});
     const browser = await chromium.launch({executablePath:process.env.CHROME_BIN, headless:true});
     const errors = [], outside = [], sent = [];
@@ -25,11 +25,11 @@ async function member(test, {info = user, orders = []} = {}) {
         const page = await browser.newPage({locale:'en-US', userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0'});
         page.setDefaultTimeout(6000);
         page.on('pageerror', error => errors.push(error.message));
-        await page.addInitScript(() => {
+        await page.addInitScript(signedIn => {
             const save = (key, value) => localStorage.setItem(key, JSON.stringify({value, time:Date.now(), expire:null}));
-            save('VUE_NAIVE_ACCESS_TOKEN', 'fixture');
+            if (signedIn) save('VUE_NAIVE_ACCESS_TOKEN', 'fixture');
             save('VUE_NAIVE_LOCALE', 'en-US');
-        });
+        }, signedIn);
         await page.route('**/*', route => {
             const url = new URL(route.request().url()), path = url.pathname;
             if (url.hostname !== 'shop.example.test') {
@@ -41,8 +41,8 @@ async function member(test, {info = user, orders = []} = {}) {
             if (route.request().method() === 'POST') sent.push([path.split('/user/')[1], Object.fromEntries(new URLSearchParams(route.request().postData()))]);
             const id = Number(url.searchParams.get('id'));
             const data = path.endsWith('/plan/fetch') ? (id ? plans.find(item => item.id === id) : plans)
-                : path.endsWith('/knowledge/fetch') ? guides : path.endsWith('/user/info') ? info
-                : path.endsWith('/comm/config') ? {currency:'USD', currency_symbol:'$'} : path.endsWith('/order/fetch') ? orders
+                : path.endsWith('/knowledge/fetch') ? (url.searchParams.get('original') ? {...guides.Windows[0], title:'安装', body:'请安装', translated_from:null} : guides) : path.endsWith('/user/info') ? info
+                : path.endsWith('/comm/config') ? {tos_url:'/terms', currency:'USD', currency_symbol:'$', policies:{terms:'/terms', refund:'https://example.com/refund'}} : path.endsWith('/order/fetch') ? orders
                 : path.endsWith('/coupon/check') ? {name:'Ten off', type:2, value:10, code:'TEN'}
                 : path.endsWith('/order/save') ? 'ORDER1' : path.endsWith('/order/cancel') ? true : {};
             return route.fulfill({json:{data}});
@@ -73,6 +73,8 @@ async function member(test, {info = user, orders = []} = {}) {
         assert.match(await row('Starter').innerText(), /\$4\.17 a month\s+\$50\.00 for 1 year\s*Save 16%/);
         // Not sold for a year, so it keeps its own price.
         assert.match(await row('Premium').innerText(), /\$20\.00 a month\s+Only sold for 1 month\./);
+        assert.deepEqual(await page.locator('.qb-policies a').evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href')])),
+            [['Terms of service', '/terms?lang=en-US'], ['Refund policy', 'https://example.com/refund']]);
         await row('Starter').getByRole('button').click();
         await page.waitForURL(/plan\/1\?period=year_price/);
         await page.getByText('Your order').waitFor();
@@ -87,7 +89,7 @@ async function member(test, {info = user, orders = []} = {}) {
         await page.getByPlaceholder('Coupon code').fill('TEN');
         await page.getByRole('button', {name:'Apply'}).click();
         await page.getByText('−$2.00').waitFor();
-        assert.match(await text(), /Total\s+\$18\.00\s+USD/);
+        assert.match(await text(), /Total\s+\$18\.00\s+USD[\s\S]*By placing this order you accept:\s+Terms of service\s+Refund policy/);
         await page.getByRole('button', {name:'Place order'}).click();
         await page.getByRole('button', {name:'Confirm Cancel'}).click();
         await page.locator('.n-dialog').filter({hasText:'overwrite'}).getByRole('button', {name:'Confirm'}).click();
@@ -124,28 +126,35 @@ async function member(test, {info = user, orders = []} = {}) {
         assert.equal(await page.locator('.qb-code button').innerText(), 'Copy');
         assert.match(await page.locator('.qb article').innerHTML(), /<b>there<\/b>/);
         await page.goBack();
-        await page.getByPlaceholder('Search guides').waitFor();
+        await page.getByText('Setup').first().click();
+        // The title comes once, and the frame of the translation is gone.
+        assert.match(await page.locator('.qb article').innerText(), /^Setup\s+Updated .*\s+Translated automatically\. Show the original\s+Install the unicorn client\.$/);
+        await page.getByText('Show the original').click();
+        await page.getByText('请安装').waitFor();
+        await page.getByText('Show the translation').click();
+        await page.getByText('Install the unicorn client.').waitFor();
         console.log('PASS guides');
     });
 
-    const article = {id:7, title:'Quick start', category:'Start', language:'en-US', show:1, updated_at:now};
-    const saved = [];
+    await member(async ({page}) => {
+        await page.goto('https://shop.example.test/#/register');
+        const consent = page.getByRole('checkbox');
+        await consent.waitFor();
+        assert.match(await consent.innerHTML(), /href="\/terms\?lang=en-US"[^>]*>terms of service<\/a>, <a [^>]*href="https:\/\/example\.com\/refund"[^>]*>Refund policy<\/a>/);
+        console.log('PASS sign-up with the terms');
+    }, {signedIn:false});
+
+    const article = {id:7, title:'Quick start', category:'Start', language:'en-US', translate:true, show:1, updated_at:now};
     await admin((path, request, url) => {
-        if (path.endsWith('/knowledge/fetch')) return url.searchParams.get('id') ? {...article, body:'Hello'} : [article, {...article, id:8, language:'zh-CN'}];
-        if (path.endsWith('/knowledge/save')) return saved.push(request.postDataJSON()) > 0;
+        if (path.endsWith('/knowledge/fetch')) return [article, {...article, id:8, language:'zh-CN', translate:false}];
         if (path.endsWith('/plan/fetch')) return [{id:1, name:'Starter', tags:['Popular'], show:1, sell:1, renew:1, transfer_enable:100, speed_limit:null,
             device_limit:3, capacity_limit:20, users_count:9, active_users_count:7, prices:{monthly:5, yearly:50}, group:{name:'Basic'}}];
     }, async page => {
         await page.getByRole('link', {name:'知识库管理', exact:true}).click();
         const rows = page.locator('tbody tr');
         await rows.first().waitFor();
-        assert.match(await rows.nth(0).innerText(), /English/);
+        assert.match(await rows.nth(0).innerText(), /所有语言/);
         assert.match(await rows.nth(1).innerText(), /简体中文/);
-        await rows.nth(0).getByRole('button', {name:/复制为新文章/}).click();
-        await page.locator('input[name=title]').and(page.locator('[value="Quick start"]')).waitFor();
-        await page.getByRole('button', {name:'提交'}).click();
-        await page.waitForTimeout(500);
-        assert.deepEqual(saved.map(({id, title, body, show}) => ({id, title, body, show})), [{id:null, title:'Quick start', body:'Hello', show:false}]);
 
         await page.getByRole('link', {name:'套餐管理', exact:true}).click();
         const starter = page.locator('tbody tr').filter({hasText:'Starter'});

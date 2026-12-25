@@ -97,6 +97,23 @@ function boardAsk(options) {
         title:board.text('注意'), type:'info', onAfterLeave:() => resolve(false), ...options,
     }).then(resolve));
 }
+/** The addresses of the pages with the terms. An address of this site gets the language of the member. */
+function boardPolicies(links) {
+    return Object.entries(links || {}).map(([name, url]) => ({text:boardSay(name), url:url.startsWith('/') ? url + '?lang=' + boardLocale() : url}));
+}
+function boardPolicyLinks() {
+    return boardPolicies(board.useApp().appConfig?.policies).map(({text, url}) => board.h('a', {key:url, href:url, target:'_blank', rel:'noopener'}, text));
+}
+/** The sign-up page of the theme shows this HTML next to its check box. */
+function boardConsent(links) {
+    const [terms, ...others] = boardPolicies(links);
+    if (!terms) return '';
+    return [jf.global.tc('我已阅读并同意 <a target="_blank" href="{url}">服务条款</a>', {url:terms.url}), ...others.map(({text, url}) => {
+        const link = document.createElement('a');
+        Object.assign(link, {href:url, target:'_blank', textContent:text});
+        return link.outerHTML;
+    })].join(', ');
+}
 function boardActivePlan() {
     const {plan_id, expired_at} = board.useUser().userInfo;
     return plan_id && (expired_at === null || expired_at * 1000 > Date.now()) ? plan_id : null;
@@ -171,7 +188,7 @@ const BoardPlans = board.define({name:'BoardPlans', setup() {
         }));
     }
 
-    return () => boardPage(page.show(() => recurring.value.length || single.value.length ? [
+    return () => { const policies = boardPolicyLinks(); return boardPage(page.show(() => recurring.value.length || single.value.length ? [
         recurring.value.length > 0 && [
             h('header', {class:'qb-head'}, [h('h2', boardSay('choosePlan')), switcher()]),
             sheet(recurring.value, plan => plan[period.value] != null ? period.value : boardPeriods(plan)[0]),
@@ -180,7 +197,8 @@ const BoardPlans = board.define({name:'BoardPlans', setup() {
             h('header', {class:'qb-head'}, h('div', [h('h2', boardSay('onetimeTitle')), h('p', {class:'qb-muted'}, boardSay('onetimeText'))])),
             sheet(single.value, () => 'onetime_price'),
         ],
-    ] : boardNotice(boardSay('noPlans'), [boardSay('ticket'), () => board.router.push('/ticket')])));
+        policies.length > 0 && h('footer', {class:'qb-policies'}, policies),
+    ] : boardNotice(boardSay('noPlans'), [boardSay('ticket'), () => board.router.push('/ticket')]))); };
 }});
 
 const BoardCheckout = board.define({name:'BoardCheckout', setup() {
@@ -285,7 +303,7 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
         h('span', {class:'qb-muted'}, app.appConfig?.currency),
     ]);
 
-    return () => boardPage(page.show(() => plan.value && [
+    return () => { const policies = boardPolicyLinks(); return boardPage(page.show(() => plan.value && [
         h('button', {type:'button', class:'qb-back', onClick:() => board.router.push('/plan')}, boardSay('allPlans')),
         !period.value ? boardNotice(boardSay('noPeriods'), [boardSay('ticket'), () => board.router.push('/ticket')]) :
         h('div', {class:'qb-checkout'}, [
@@ -311,15 +329,20 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
                     total(),
                     h('button', {type:'button', class:'qb-button', disabled:sending.value || checking.value, onClick:order}, boardSay('placeOrder')),
                 ]),
+                policies.length > 0 && h('p', {class:'qb-muted qb-policies'}, [h('span', boardSay('accept')), ...policies]),
                 h('p', {class:'qb-muted'}, boardSay('nextPage')),
             ]),
         ]),
-    ]));
+    ])); };
 }});
 
 /** DOMParser does not run scripts or load images. Without <body>, it would move a leading <style> to the head. */
 function boardParse(body) {
-    return new DOMParser().parseFromString('<body>' + boardMarkdown.render(body || ''), 'text/html');
+    const page = new DOMParser().parseFromString('<body>' + boardMarkdown.render(body || ''), 'text/html');
+    // A translation comes in one plain element.
+    const frame = page.body.firstElementChild;
+    if (page.body.childElementCount === 1 && frame.tagName === 'DIV' && !frame.attributes.length) frame.replaceWith(...frame.childNodes);
+    return page;
 }
 /** What the search looks through, and the part that reads as an introduction. */
 function boardPlainText(body) {
@@ -355,7 +378,7 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
         boardGuides = {owner, loaded:Date.now(), articles:[], query:'', position:0};
     }
     const cache = boardGuides;
-    const route = board.useRoute(), articles = ref(cache.articles), article = ref(null), query = ref(cache.query);
+    const route = board.useRoute(), articles = ref(cache.articles), article = ref(null), original = ref(false), query = ref(cache.query);
     board.watch(query, value => { cache.query = value; });
     const words = computed(() => query.value.toLowerCase().split(/\s+/).filter(Boolean));
     const categories = computed(() => [...new Set(articles.value.map(item => item.category))]);
@@ -382,8 +405,8 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
             articles.value = cache.articles = Object.values(data).flat().map(item => ({...item, ...boardPlainText(item.body)}));
         }
         const id = Number(route.query.id);
-        article.value = !id ? null : articles.value.find(item => item.id === id)
-            || await boardGet('/user/knowledge/fetch?id=' + id + '&language=' + boardLocale());
+        article.value = !id ? null : !original.value && articles.value.find(item => item.id === id)
+            || await boardGet('/user/knowledge/fetch?id=' + id + (original.value ? '&original=1' : '&language=' + boardLocale()));
     });
     const scroller = () => document.querySelector('section.cus-scroll-y');
     board.onMounted(async () => {
@@ -454,8 +477,10 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
         return {html:page.body.innerHTML, headings};
     });
     function read() {
-        const {html, headings} = rendered.value, {title, category, updated_at, id} = article.value;
-        const more = articles.value.filter(item => item.category === category && item.id !== id).slice(0, 5);
+        const {html, headings} = rendered.value, {title, updated_at, id, translated_from} = article.value;
+        // The original names its category in another language than the list.
+        const group = (articles.value.find(item => item.id === id) || article.value).category;
+        const more = articles.value.filter(item => item.category === group && item.id !== id).slice(0, 5);
         const copyCode = event => {
             if (event.target.dataset?.copy !== undefined) board.copy(event.target.previousElementSibling.textContent.trim());
         };
@@ -464,14 +489,17 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
             h('div', {class:['qb-reader', headings.length > 2 && 'has-contents']}, [
                 h('article', {class:'qb-panel', dir:'auto'}, [
                     h('h1', title),
-                    h('p', {class:'qb-muted'}, boardSay('updated', {date:boardDate(updated_at)})),
+                    h('p', {class:'qb-muted'}, [boardSay('updated', {date:boardDate(updated_at)}), (translated_from || original.value) && h('span', {class:'qb-machine'}, [
+                        translated_from && boardSay('machine') + ' ',
+                        h('button', {type:'button', class:'qb-link', onClick:() => { original.value = !original.value; page.run(); }}, boardSay(original.value ? 'showTranslation' : 'showOriginal')),
+                    ])]),
                     h('div', {key:id, class:'markdown-body custom-html-style', innerHTML:html, onClick:copyCode}),
                 ]),
                 headings.length > 2 && h('nav', {'aria-label':boardSay('onPage')}, [h('h3', boardSay('onPage')), headings.map(item =>
                     h('button', {type:'button', key:item.id, class:{'is-sub':item.sub},
                         onClick:() => document.getElementById(item.id).scrollIntoView({behavior:'smooth'})}, item.text))]),
                 h('footer', [
-                    more.length > 0 && h('section', {class:'qb-panel'}, [h('h3', boardSay('more', {category})), h('ul', {class:'qb-list'}, more.map(item => row(item, false)))]),
+                    more.length > 0 && h('section', {class:'qb-panel'}, [h('h3', boardSay('more', {category:group})), h('ul', {class:'qb-list'}, more.map(item => row(item, false)))]),
                     h('p', {class:'qb-muted'}, [boardSay('stuck') + ' ', h('a', {href:'#/ticket'}, boardSay('ticket'))]),
                 ]),
             ]),

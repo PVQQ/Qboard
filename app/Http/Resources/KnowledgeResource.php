@@ -21,6 +21,7 @@ class KnowledgeResource extends JsonResource
       'title' => $this['title'],
       'body' => $this->when(isset($this['body']), $this['body']),
       'updated_at' => $this['updated_at'],
+      'translated_from' => $this['translated_from'] ?? null,
     ];
 
     return HookManager::filter('user.knowledge.resource', $data, $request, $this);

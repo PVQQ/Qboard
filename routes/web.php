@@ -20,15 +20,6 @@ use Illuminate\Support\Facades\File;
 
 
 Route::get('/', function (Request $request) {
-    if (admin_setting('app_url') && admin_setting('safe_mode_enable', 0)) {
-        $requestHost = $request->getHost();
-        $configHost = parse_url(admin_setting('app_url'), PHP_URL_HOST);
-        
-        if ($requestHost !== $configHost) {
-            abort(403);
-        }
-    }
-
     $theme = admin_setting('frontend_theme', 'Xboard');
     $themeService = new ThemeService();
 
@@ -73,7 +64,7 @@ Route::get('/', function (Request $request) {
         ]);
         abort(500, '主题加载失败');
     }
-});
+})->middleware(\App\Http\Middleware\SafeMode::class);
 
 //TODO:: 兼容
 Route::get('/' . admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key')))), function () {
@@ -90,6 +81,10 @@ Route::get('/' . admin_setting('secure_path', admin_setting('frontend_admin_path
         'secure_path' => admin_setting('secure_path', admin_setting('frontend_admin_path', hash('crc32b', config('app.key'))))
     ]);
 });
+
+Route::get('/{slug}', [\App\Http\Controllers\PageController::class, 'show'])
+    ->whereIn('slug', \App\Models\Page::SLUGS)
+    ->middleware(\App\Http\Middleware\SafeMode::class);
 
 Route::get('/media/{name}', [\App\Http\Controllers\V2\Admin\MediaController::class, 'show'])
     ->where('name', '[0-9a-f]{32}\.(png|jpg|webp|gif)');

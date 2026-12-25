@@ -57,8 +57,9 @@ function BoardFeatureList({text, onChange, height}) {
 /**
  * Edits Markdown the way it will look, or as code.
  * variables: [[text, label]] that can be put into the text. membersOnly: offers a part for members with a subscription.
+ * asText: turns HTML into text at the start, for a translation that nobody has edited yet.
  */
-function BoardEditor({value, onChange, render, label, height = 420, plan = false, variables = [], membersOnly = false}) {
+function BoardEditor({value, onChange, render, label, height = 420, plan = false, variables = [], membersOnly = false, asText = false}) {
     const el = H.createElement, text = value || '';
     const root = H.useRef(null), code = H.useRef(null), editor = H.useRef(null), own = H.useRef(text), change = H.useRef(null);
     const usual = content => plan && boardFeatures(content) ? 'list' : 'visual';
@@ -83,6 +84,7 @@ function BoardEditor({value, onChange, render, label, height = 420, plan = false
         })).then(result => {
             if (closed) return result && result.destroy();
             editor.current = made = result;
+            if (asText && made.hasHtml()) made.makeEditable();
             report();
         }).catch(error => {
             console.error(error);

@@ -8,17 +8,22 @@ use App\Http\Resources\KnowledgeResource;
 use App\Models\Knowledge;
 use App\Models\User;
 use App\Services\Plugin\HookManager;
+use App\Services\Translation\TranslationService;
+use App\Services\Translation\TranslationSource;
 use App\Services\UserService;
 use App\Utils\Helper;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class KnowledgeController extends Controller
 {
     private UserService $userService;
+    private TranslationService $translations;
 
-    public function __construct(UserService $userService)
+    public function __construct(UserService $userService, TranslationService $translations)
     {
         $this->userService = $userService;
+        $this->translations = $translations;
     }
 
     public function fetch(Request $request)
@@ -27,6 +32,7 @@ class KnowledgeController extends Controller
             'id' => 'nullable|sometimes|integer|min:1',
             'language' => 'nullable|sometimes|string|max:10',
             'keyword' => 'nullable|sometimes|string|max:255',
+            'original' => 'nullable|sometimes|boolean',
         ]);
 
         return $request->input('id')
@@ -44,7 +50,7 @@ class KnowledgeController extends Controller
             return $this->fail([500, __('Article does not exist')]);
         }
 
-        $knowledge = $knowledge->toArray();
+        $knowledge = $this->inLanguage(collect([$knowledge]), $request->boolean('original') ? '' : (string) $request->input('language'))->first();
         $knowledge = $this->processKnowledgeContent($knowledge, $request->user());
 
         return $this->success(KnowledgeResource::make($knowledge));
@@ -52,8 +58,9 @@ class KnowledgeController extends Controller
 
     private function fetchList(Request $request)
     {
-        $builder = $this->buildKnowledgeQuery(['id', 'category', 'title', 'updated_at', 'body'])
-            ->where('language', $this->availableLanguage((string) $request->input('language')))
+        $language = (string) $request->input('language');
+        $builder = $this->buildKnowledgeQuery(['id', 'category', 'title', 'updated_at', 'body', 'language', 'translate'])
+            ->where(fn ($query) => $query->where('translate', true)->orWhere('language', $this->availableLanguage($language)))
             ->orderBy('sort', 'ASC');
 
         $keyword = $request->input('keyword');
@@ -64,9 +71,8 @@ class KnowledgeController extends Controller
             });
         }
 
-        $knowledges = $builder->get()
+        $knowledges = $this->inLanguage($builder->get(), $language)
             ->map(function ($knowledge) use ($request) {
-                $knowledge = $knowledge->toArray();
                 $knowledge = $this->processKnowledgeContent($knowledge, $request->user());
                 return KnowledgeResource::make($knowledge);
             })
@@ -75,10 +81,33 @@ class KnowledgeController extends Controller
         return $this->success($knowledges);
     }
 
-    /** Many sites write their articles in one language. Show those rather than an empty page. */
+    /** Puts in the translations of the articles that are for every language. */
+    private function inLanguage(Collection $articles, string $language): Collection
+    {
+        $shared = $articles->where('translate', true);
+        $found = $this->translations->find([
+            ...$shared->map(TranslationSource::article(...)),
+            ...$shared->unique('category')->map(TranslationSource::category(...)),
+        ], $language);
+
+        return $articles->map(function (Knowledge $article) use ($found, $language) {
+            $text = $article->translate ? $found->get(TranslationSource::article($article)->key($language)) : null;
+            $category = $article->translate ? $found->get(TranslationSource::category($article)->key($language)) : null;
+
+            return [
+                ...$article->toArray(),
+                ...$text?->fields ?? [],
+                'category' => $category?->fields['title'] ?? $article->category,
+                // Members can open the original of a text that nobody has checked.
+                'translated_from' => $text && !$text->edited ? $article->language : null,
+            ];
+        });
+    }
+
+    /** Some sites write one article for each language. Show those of another language rather than an empty page. */
     private function availableLanguage(string $wanted): string
     {
-        $available = $this->buildKnowledgeQuery(['language'])->distinct()->pluck('language');
+        $available = $this->buildKnowledgeQuery(['language'])->where('translate', false)->distinct()->pluck('language');
         $others = str_starts_with($wanted, 'zh') ? ['zh-CN', 'zh-TW', 'en-US'] : ['en-US', 'zh-CN'];
 
         return collect([$wanted, ...$others])->intersect($available)->first() ?? $available->first() ?? $wanted;
