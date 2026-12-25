@@ -93,13 +93,19 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         $event = json_decode($payload, true)['event'] ?? [];
         // One charge has several events, so the charge identifies the payment.
         $charge = (string) ($event['data']['code'] ?? $event['data']['id'] ?? $event['id'] ?? '');
+        $price = $event['data']['pricing']['local'] ?? null;
+        if (in_array($event['type'] ?? null, ['charge:confirmed', 'charge:resolved'], true)
+            && (!is_array($price) || !is_numeric($price['amount'] ?? null)
+                || !is_string($price['currency'] ?? null) || trim($price['currency']) === '')) {
+            return false;
+        }
         $confirm = match ($event['type'] ?? null) {
             'charge:confirmed', 'charge:resolved' => GatewayPayment::received(
                 'Coinbase',
                 (int) $this->getConfig('id'),
                 $charge,
                 Helper::siteCurrency(),
-                $event['data']['pricing']['local'] ?? null
+                $price
             ),
             'charge:pending', 'charge:delayed' => GatewayPayment::pending(),
             default => null,
