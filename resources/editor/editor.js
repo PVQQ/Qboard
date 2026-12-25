@@ -31,7 +31,7 @@ const SPECIAL = 'script, style, iframe, object, embed, video, audio, canvas, svg
 // A cell of a Markdown table holds one line.
 const SPECIAL_TABLE = SPECIAL + ', caption, br, p, div, ul, ol, pre, blockquote, table';
 const PLAIN = 'h1, h2, h3, h4, h5, h6, p, br, hr, strong, b, em, i, del, s, code, pre, blockquote, ul, ol, li, a, img, table, thead, tbody, tr, th, td, span[data-type=html]';
-const PLAIN_ATTRIBUTES = ['href', 'src', 'alt', 'title', 'align', 'start', 'data-type', 'data-value'];
+const PLAIN_ATTRIBUTES = ['href', 'src', 'alt', 'title', 'start', 'data-type', 'data-value'];
 
 /**
  * Turns HTML into headings, text, lists, links, pictures and tables that can be edited.
@@ -59,7 +59,7 @@ function toDocument(html, schema, careful) {
     const all = selector => [...body.querySelectorAll(selector)].filter(element => body.contains(element));
     if (careful) {
         [...body.children].filter(element => [element, ...element.querySelectorAll('*')].some(part => !part.matches(PLAIN)
-            || [...part.attributes].some(({name, value}) => !PLAIN_ATTRIBUTES.includes(name) && !/^language-/.test(value)))).forEach(keep);
+            || [...part.attributes].some(({name, value}) => !PLAIN_ATTRIBUTES.includes(name) && !/^language-/.test(value) && !(name === 'align' && part.matches('th, td'))))).forEach(keep);
     }
     // Only its first row has headings, and then only headings.
     all('table').filter(table => table.querySelector(SPECIAL_TABLE)

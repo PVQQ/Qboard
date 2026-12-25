@@ -36,7 +36,7 @@ function boardListFeatures(text) {
     return items.every(item => item && plain(item[2])) ? items.map(([, missing, feature]) => ({feature:feature.replace(/\\([!-/:-@[-`{-~])/g, '$1'), support:!missing})) : null;
 }
 function boardFeatureLine({feature, support}) {
-    const text = feature.replace(/\{\{\w+\}\}|~~|[\\`*_[\]<>&]/g, part => part.startsWith('{{') ? part : part.replace(/./g, '\\$&'));
+    const text = feature.replace(/\{\{\w+\}\}|[\\`*_[\]<>~&]/g, part => part.startsWith('{{') ? part : '\\' + part);
     return support ? '- ' + text : '- ~~' + text + '~~';
 }
 function BoardFeatureList({text, onChange, height}) {

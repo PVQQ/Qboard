@@ -4,7 +4,7 @@ const admin = require('./admin-page.cjs');
 const article = {id:5, title:'First steps', category:'Start', language:'en-US', body:'Hello', show:true, translate:true, updated_at:1766600000};
 const languages = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'vi-VN', 'fa-IR', 'ru-RU'];
 const settings = {provider:null, has_key:false, endpoint:null, model:null, languages, every_language:languages, problem:null, waiting:0, separate:{'en-US':3, 'zh-CN':2}};
-const styled = '<div>\n<p>글</p>\n<p style="color:red">색 <input value="{{subscribeUrl}}"></p>\n</div>';
+const styled = '<div>\n<p>글</p>\n<p style="color:red">색 <input value="{{subscribeUrl}}"></p>\n<p align="center">가운데</p>\n</div>';
 const pages = {};
 const sent = [];
 
@@ -76,7 +76,7 @@ const sent = [];
         await button('可视化').click();
         await dialog.locator('.be-html').getByText('색').waitFor();
         await last('保存译文');
-        assert.match(sent.at(-1)[1].body, /^(X글|글X)\n\n<p style="color:red">색 <input value="\{\{subscribeUrl\}\}"><\/p>$/m);
+        assert.match(sent.at(-1)[1].body, /^(X글|글X)\n\n<p style="color:red">색 <input value="\{\{subscribeUrl\}\}"><\/p>\n\n<p align="center">가운데<\/p>$/m);
         // Saving an outdated edit again without a change confirms it.
         await row('日本語').getByText('用户目前看到的是原文').waitFor();
         await row('日本語').getByRole('button', {name:'查看并修改'}).click();

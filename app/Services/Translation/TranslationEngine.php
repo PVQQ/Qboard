@@ -58,7 +58,8 @@ final class TranslationEngine
             }
             // Some services also refuse a text when only the key is wrong.
             if (count($parts) === 1) {
-                $this->test();
+                // Together with the request before it, this has to fit into the time of a job.
+                $this->test(12);
             }
 
             return null;
@@ -66,12 +67,12 @@ final class TranslationEngine
     }
 
     /** @throws TranslationFailed when the service cannot even translate a short sentence */
-    public function test(): void
+    public function test(int $seconds = 50): void
     {
         if ($this->works) {
             return;
         }
-        $this->seconds = 12;
+        $this->seconds = $seconds;
         $answer = $this->ask(['Hello, <b id="1">world</b>!'], 'en-US', 'ja-JP');
         $this->seconds = 50;
         if (!$answer) {
