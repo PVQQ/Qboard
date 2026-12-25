@@ -6,6 +6,7 @@ use App\Jobs\TranslateJob;
 use App\Models\Translation;
 use App\Services\Translation\TranslatableDocument;
 use App\Services\Translation\TranslationService;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -227,6 +228,39 @@ class TranslationTest extends ContentTestCase
         $this->assertSame(['daB', 'dooG'], $rows->pluck('fields.title')->all());
         $this->assertSame([1, 0], $rows->pluck('failed')->all());
         $this->assertSame([], app(TranslationService::class)->pending());
+    }
+
+    public function test_a_service_that_refuses_everything_changes_nothing(): void
+    {
+        $this->useModel();
+        $this->article(['body' => 'One']);
+        $refuse = Http::response(['error' => ['message' => 'API key not valid']], 400);
+        Http::fake(['*' => $refuse]);
+        $this->translate();
+        $this->assertStringContainsString('API key not valid', app(TranslationService::class)->problem());
+        $this->assertSame(0, Translation::whereNotNull('fields')->count());
+        $this->assertCount(2, app(TranslationService::class)->pending());
+        $this->signIn(admin:true);
+        $answer = $this->postJson($this->admin('/translation/settings'), ['provider' => 'deepl', 'key' => 'x', 'languages' => ['ja-JP']]);
+        $this->assertStringContainsString('API key not valid', $answer->assertStatus(422)->json('message'));
+    }
+
+    public function test_a_long_paragraph_that_takes_too_long_does_not_stop_the_others(): void
+    {
+        $this->useModel();
+        $this->article(['title' => 'Slow', 'body' => 'Long paragraph']);
+        $this->article(['title' => 'Quick', 'body' => 'Short']);
+        Http::fake(['*' => function (Request $request) {
+            $parts = json_decode($request['messages'][1]['content'], true);
+            if (in_array('Long paragraph', $parts, true)) {
+                throw new ConnectionException('cURL error 28: Operation timed out after 50001 milliseconds');
+            }
+
+            return Http::response(['choices' => [['message' => ['content' => json_encode((object) $parts)]]]]);
+        }]);
+        $this->assertFalse($this->translate());
+        $this->assertNull(app(TranslationService::class)->problem());
+        $this->assertEqualsCanonicalizing([1, 0], Translation::where('type', 'article')->pluck('failed')->all());
     }
 
     public function test_a_changed_address_needs_the_key_again(): void

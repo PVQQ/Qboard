@@ -82,13 +82,9 @@ class TranslationController extends Controller
             throw new ApiException(__('Enter the key of the translation service.'), 422);
         }
         try {
-            $answer = (new TranslationEngine($provider, $key, $data['endpoint'] ?? '', $data['model'] ?? ''))
-                ->translate(['Hello, <b id="1">world</b>!'], 'en-US', 'ja-JP');
+            (new TranslationEngine($provider, $key, $data['endpoint'] ?? '', $data['model'] ?? ''))->test();
         } catch (TranslationFailed $e) {
             throw new ApiException(TranslationFailed::text($e->getMessage(), $e->values, $e->detail), 422);
-        }
-        if (!$answer) {
-            throw new ApiException(__('The translation service gave an answer that cannot be used. Try another model.'), 422);
         }
 
         admin_setting([

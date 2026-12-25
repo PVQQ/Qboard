@@ -4,12 +4,14 @@ const admin = require('./admin-page.cjs');
 const html = '<div style="background:#ffc"><h2>Windows</h2><p>Get <a href="https://example.com/app">the app</a> and <b>import</b>.</p><ul><li>One</li></ul>'
     + '<a href="clash://install-config?url={{urlEncodeSubscribeUrl}}&name={{siteName}}">Import</a></div>';
 const button = `<button onclick="copy('{{subscribeUrl}}')">Copy link</button>`;
+const hours = '<table><tbody><tr><td>Mon<br>Tue</td><td>9-17</td></tr></tbody></table>';
 // Every kind of content that an existing article can hold, in the notation of its author.
 const article = ['Title', '=====', '', '- a', '- b', '', '![Settings](https://example.com/a.png "Hint")', '', '|a|b|', '|-|-|', '|1|2|', '', '```yaml', 'url: {{subscribeUrl}}', '```', '',
     '[Import](clash://install-config?url={{urlEncodeSubscribeUrl}}&name={{siteName}})', '', '<!--access start-->', '', 'For members_only_text', '', '<!--access end-->', '', button, '', html, '', 'Last line'].join('\n');
 const articles = [{id:1, title:'Old', body:article}, {id:2, title:'Html', body:[html, button, 'Red <span style="color:red">text</span>'].join('\n\n')},
     {id:3, title:'Table', body:'<table><tr><td>Port</td><td>1080</td></tr><tr><td>Mode</td><td>Rule</td></tr></table>\n<input value="x">\n<pre onclick="copy()">a\n&#10;b</pre>'},
-    {id:4, title:'Tilde', body:'每天 5~10 GB，每月 100~200 GB'}]
+    {id:4, title:'Tilde', body:'每天 5~10 GB，每月 100~200 GB'},
+    {id:5, title:'More tables', body:`<table><tr><th>A</th><th align="right">B</th></tr><tr><td>1</td><td align="right">2</td></tr></table>\n${hours}\n<p><s>Windows</s> {{subscribeUrl}}</p>`}]
     .map(item => ({...item, category:'Start', language:'zh-CN', show:true, translate:false, updated_at:1766600000}));
 const features = JSON.stringify([{feature:'Games', support:true}, {feature:'Router', support:false}]);
 const plan = {id:1, name:'Starter', tags:[], show:true, sell:true, renew:true, transfer_enable:100, prices:{monthly:5}, content:features, group:{id:1, name:'Basic'}, group_id:1};
@@ -57,6 +59,10 @@ const saved = [], pictures = [];
         await page.getByRole('button', {name:'全部转为文本'}).click();
         assert.equal((await save()).body.trimEnd(), ['| Port | 1080 |', '| :--- | :--- |', '| Mode | Rule |', '', '<input value="x">', '', '<pre onclick="copy()">a', '&#10;b</pre>'].join('\n'));
         console.log('PASS HTML turns into text');
+        await open(4);
+        await page.getByRole('button', {name:'全部转为文本'}).click();
+        await editor.locator('.be-html table').first().waitFor();
+        assert.equal((await save()).body.trimEnd(), ['| A  |  B |', '| :- | -: |', '| 1  |  2 |', '', hours, '', '~~Windows~~ {{subscribeUrl}}'].join('\n'));
         await open(3);
         await editor.getByText('每天').click();
         await page.keyboard.press('End');
@@ -112,11 +118,19 @@ const saved = [], pictures = [];
         await mode('代码');
         await page.getByRole('textbox', {name:/套餐/}).last().fill('- **Fast** nodes');
         assert.equal(await page.getByRole('button', {name:'功能列表'}).isDisabled(), true);
-        await page.getByRole('textbox', {name:/套餐/}).last().fill('- 5 \\* 3');
+        await page.getByRole('textbox', {name:/套餐/}).last().fill('- 5 \\* 3\n- {{reset_method}}, 5~10 GB');
+        await mode('功能列表');
+        await mode('可视化');
+        await editor.getByText('5 * 3').click();
+        await page.keyboard.press('End');
+        await page.keyboard.type(' x {{reset_method}}');
+        await mode('代码');
+        assert.match(await page.getByRole('textbox', {name:/套餐/}).last().inputValue(), /5 \\\* 3 x \{\{reset_method\}\}\n/);
+        await page.getByRole('textbox', {name:/套餐/}).last().fill('- 5 \\* 3\n- {{reset_method}}, 5~10 GB');
         await mode('功能列表');
         await mode('可视化');
         await mode('功能列表');
-        assert.deepEqual(JSON.parse((await save()).content), [{feature:'5 * 3', support:true}]);
+        assert.deepEqual(JSON.parse((await save()).content), [{feature:'5 * 3', support:true}, {feature:'{{reset_method}}, 5~10 GB', support:true}]);
         console.log('PASS a feature list');
     });
 })().catch(error => { console.error(error); process.exitCode = 1; });

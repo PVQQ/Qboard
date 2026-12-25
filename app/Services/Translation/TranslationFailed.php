@@ -7,9 +7,16 @@ use RuntimeException;
 /** The translation service cannot be used at the moment. The message is for the owner of the site, in English. */
 final class TranslationFailed extends RuntimeException
 {
-    /** @param array<string, mixed> $values for the message */
-    public function __construct(string $message, public readonly array $values = [], public readonly string $detail = '')
-    {
+    /**
+     * @param array<string, mixed> $values for the message
+     * @param bool $partial whether the service may only have trouble with this text
+     */
+    public function __construct(
+        string $message,
+        public readonly array $values = [],
+        public readonly string $detail = '',
+        public readonly bool $partial = false,
+    ) {
         parent::__construct($message);
     }
 

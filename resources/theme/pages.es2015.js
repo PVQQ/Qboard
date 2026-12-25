@@ -160,7 +160,7 @@ function boardConsent(links) {
   return policies.length ? [boardSay("consent"), ...policies.map(({ text, url }) => {
     const link = document.createElement("a");
     Object.assign(link, { href: url, target: "_blank", textContent: text });
-    link.style.cssText = "color:inherit; text-decoration:underline; margin-inline-end:0.6em";
+    link.style.cssText = "color:inherit; text-decoration:underline; margin:0 0.3em";
     return link.outerHTML;
   })].join(" ") : "";
 }

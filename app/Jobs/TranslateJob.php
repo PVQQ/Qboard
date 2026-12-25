@@ -15,8 +15,8 @@ class TranslateJob implements ShouldQueue, ShouldBeUniqueUntilProcessing
 {
     use Dispatchable, InteractsWithQueue, Queueable;
 
-    // The queue takes a job for lost after 90 seconds. The last request can start at second 25 and take 50.
-    private const WORK = 25;
+    // The queue takes a job for lost after 90 seconds. The last request can start at second 15 and take 50, and a test 12 more.
+    private const WORK = 15;
     public int $timeout = 80;
     public int $uniqueFor = 600;
     // After an error that nobody expected, asking again would only cost money.

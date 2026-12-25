@@ -32,11 +32,11 @@ function boardFeatures(text) {
 /** The same list from "- Fast" and "- ~~Slow~~", or null when there is anything else in the text. The list has no bold text or links. */
 function boardListFeatures(text) {
     const lines = text.split('\n').filter(line => line.trim()), items = lines.map(line => line.match(/^[-*+] +(~~)?(.*?)\1?\s*$/));
-    const plain = feature => !/[\\`*_[\]<>~&]|https?:/.test(feature.replace(/\\[!-/:-@[-`{-~]/g, ''));
+    const plain = feature => !/[\\`*_[\]<>&]|~~|https?:/.test(feature.replace(/\\[!-/:-@[-`{-~]|\{\{\w+\}\}/g, ''));
     return items.every(item => item && plain(item[2])) ? items.map(([, missing, feature]) => ({feature:feature.replace(/\\([!-/:-@[-`{-~])/g, '$1'), support:!missing})) : null;
 }
 function boardFeatureLine({feature, support}) {
-    const text = feature.replace(/[\\`*_[\]<>~&]/g, '\\$&');
+    const text = feature.replace(/\{\{\w+\}\}|~~|[\\`*_[\]<>&]/g, part => part.startsWith('{{') ? part : part.replace(/./g, '\\$&'));
     return support ? '- ' + text : '- ~~' + text + '~~';
 }
 function BoardFeatureList({text, onChange, height}) {
@@ -66,7 +66,7 @@ function BoardFeatureList({text, onChange, height}) {
  */
 function BoardEditor({value, onChange, render, label, height = 420, plan = false, variables = [], membersOnly = false, onText = null}) {
     const el = H.createElement, text = value || '';
-    const root = H.useRef(null), code = H.useRef(null), editor = H.useRef(null), own = H.useRef(text), change = H.useRef(null);
+    const root = H.useRef(null), code = H.useRef(null), editor = H.useRef(null), own = H.useRef(text), change = H.useRef(null), converted = H.useRef(false);
     const usual = content => plan && boardFeatures(content) ? 'list' : 'visual';
     // A new object loads the text again.
     const [view, setView] = H.useState(() => ({mode:usual(text)}));
@@ -89,11 +89,12 @@ function BoardEditor({value, onChange, render, label, height = 420, plan = false
         })).then(result => {
             if (closed) return result && result.destroy();
             editor.current = made = result;
-            if (onText && made.hasHtml()) {
+            if (onText && !converted.current && made.hasHtml()) {
                 made.makeEditable(true);
                 made.flush();
                 onText(own.current);
             }
+            converted.current = true;
             report();
         }).catch(error => {
             console.error(error);

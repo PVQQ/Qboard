@@ -68,6 +68,15 @@ const sent = [];
         await dialog.getByLabel('标题').fill('새 제목');
         await last('保存译文');
         assert.deepEqual(sent.at(-1), ['translation/save', {type:'article', item:'5', language:'ko-KR', title:'새 제목', body:styled}]);
+        // A correction must not count as unchanged after a look at the code.
+        await row('한국어').getByRole('button', {name:'查看并修改'}).click();
+        await dialog.locator('.ProseMirror > p').getByText('글').click();
+        await page.keyboard.type('X');
+        await button('代码').click();
+        await button('可视化').click();
+        await dialog.locator('.be-html').getByText('색').waitFor();
+        await last('保存译文');
+        assert.match(sent.at(-1)[1].body, /^(X글|글X)\n\n<p style="color:red">색 <input value="\{\{subscribeUrl\}\}"><\/p>$/m);
         // Saving an outdated edit again without a change confirms it.
         await row('日本語').getByText('用户目前看到的是原文').waitFor();
         await row('日本語').getByRole('button', {name:'查看并修改'}).click();

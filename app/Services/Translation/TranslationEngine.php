@@ -20,6 +20,9 @@ final class TranslationEngine
             'ko-KR' => 'Korean', 'vi-VN' => 'Vietnamese', 'fa-IR' => 'Persian', 'ru-RU' => 'Russian'],
     ];
 
+    private int $seconds = 50;
+    private bool $works = false;
+
     public function __construct(
         private readonly string $provider,
         #[SensitiveParameter] private readonly string $key,
@@ -48,6 +51,38 @@ final class TranslationEngine
     public function translate(array $parts, string $from, string $to): ?array
     {
         try {
+            return $this->ask($parts, $from, $to);
+        } catch (TranslationFailed $e) {
+            if (!$e->partial) {
+                throw $e;
+            }
+            // Some services also refuse a text when only the key is wrong.
+            if (count($parts) === 1) {
+                $this->test();
+            }
+
+            return null;
+        }
+    }
+
+    /** @throws TranslationFailed when the service cannot even translate a short sentence */
+    public function test(): void
+    {
+        if ($this->works) {
+            return;
+        }
+        $this->seconds = 12;
+        $answer = $this->ask(['Hello, <b id="1">world</b>!'], 'en-US', 'ja-JP');
+        $this->seconds = 50;
+        if (!$answer) {
+            throw new TranslationFailed('The translation service gave an answer that cannot be used. Try another model.');
+        }
+        $this->works = true;
+    }
+
+    private function ask(array $parts, string $from, string $to): ?array
+    {
+        try {
             $answer = match ($this->provider) {
                 'deepl' => $this->deepl($parts, $from, $to),
                 'google' => $this->google($parts, $from, $to),
@@ -55,10 +90,7 @@ final class TranslationEngine
             };
         } catch (ConnectionException $e) {
             // A slow model may manage a smaller request.
-            if (count($parts) > 1 && str_contains($e->getMessage(), 'Operation timed out')) {
-                return null;
-            }
-            throw new TranslationFailed('The translation service did not answer.');
+            throw new TranslationFailed('The translation service did not answer.', partial: str_contains($e->getMessage(), 'Operation timed out'));
         }
 
         return count($answer) === count($parts) ? $answer : null;
@@ -122,7 +154,7 @@ final class TranslationEngine
 
     private function request(): PendingRequest
     {
-        return Http::connectTimeout(8)->timeout(50)->acceptJson();
+        return Http::connectTimeout(8)->timeout($this->seconds)->acceptJson();
     }
 
     private function send(PendingRequest $request, string $url, array $data): Response
@@ -131,16 +163,13 @@ final class TranslationEngine
         if ($answer->successful()) {
             return $answer;
         }
-        // It does not accept this text. The others may be fine.
-        if (in_array($answer->status(), [400, 413, 422], true)) {
-            return $answer;
-        }
         $reason = $answer->json('error.message') ?? $answer->json('message') ?? '';
         throw new TranslationFailed(match ($answer->status()) {
             401, 403 => 'The translation service did not accept the key.',
             // DeepL answers 456 when the plan is used up.
             429, 456 => 'The limit of the translation service is reached.',
             default => 'The translation service answered with error :status.',
-        }, ['status' => $answer->status()], is_string($reason) ? mb_substr($reason, 0, 200) : '');
+        }, ['status' => $answer->status()], is_string($reason) ? mb_substr($reason, 0, 200) : '',
+            in_array($answer->status(), [400, 413, 422], true));
     }
 }

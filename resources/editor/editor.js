@@ -28,6 +28,8 @@ function preview(html) {
 }
 
 const SPECIAL = 'script, style, iframe, object, embed, video, audio, canvas, svg, math, form, button, input, textarea, select, details, [colspan], [rowspan]';
+// A cell of a Markdown table holds one line.
+const SPECIAL_TABLE = SPECIAL + ', caption, br, p, div, ul, ol, pre, blockquote, table';
 const PLAIN = 'h1, h2, h3, h4, h5, h6, p, br, hr, strong, b, em, i, del, s, code, pre, blockquote, ul, ol, li, a, img, table, thead, tbody, tr, th, td, span[data-type=html]';
 const PLAIN_ATTRIBUTES = ['href', 'src', 'alt', 'title', 'align', 'start', 'data-type', 'data-value'];
 
@@ -59,8 +61,9 @@ function toDocument(html, schema, careful) {
         [...body.children].filter(element => [element, ...element.querySelectorAll('*')].some(part => !part.matches(PLAIN)
             || [...part.attributes].some(({name, value}) => !PLAIN_ATTRIBUTES.includes(name) && !/^language-/.test(value)))).forEach(keep);
     }
-    // A table with merged cells has no equivalent either.
-    all('table').filter(table => table.querySelector(SPECIAL)).forEach(keep);
+    // Only its first row has headings, and then only headings.
+    all('table').filter(table => table.querySelector(SPECIAL_TABLE)
+        || [...table.rows].some((row, index) => row.querySelector('th') && (index > 0 || row.querySelector('td')))).forEach(keep);
     all('*').forEach(element => {
         const runs = [...element.attributes].some(({name, value}) => name.startsWith('on') || /^\s*javascript:/i.test(value));
         if (body.contains(element) && (runs || element.matches(SPECIAL))) keep(element);
@@ -75,6 +78,12 @@ function toDocument(html, schema, careful) {
             heading.append(...cell.childNodes);
             cell.replaceWith(heading);
         });
+        table.querySelectorAll('[align]').forEach(cell => { cell.style.textAlign = cell.align; });
+    });
+    all('s, strike').forEach(element => {
+        const text = page.createElement('del');
+        text.append(...element.childNodes);
+        element.replaceWith(text);
     });
     // HTML ends a block of code with a line break that is not part of the code.
     all('pre').forEach(block => {
@@ -242,7 +251,9 @@ export async function createEditor(root, {value, language, label, render, upload
             group.items = group.items.filter(item => item.key !== 'task-list');
         }});
     let ready = false;
-    const {plugin, flush} = watch(() => ready && onChange(crepe.getMarkdown()));
+    // In the name of a variable, "_" must stay as it is.
+    const read = () => crepe.getMarkdown().replace(/\{\{[\w\\]+\}\}/g, name => name.replace(/\\/g, ''));
+    const {plugin, flush} = watch(() => ready && onChange(read()));
     crepe.editor.use(htmlView(say)).use(marks).use(plugin).config(ctx => {
         ctx.update(uploadConfig.key, options => ({
             ...options,
