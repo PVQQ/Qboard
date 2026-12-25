@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Services\Plugin\HookManager;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
 
@@ -27,6 +28,9 @@ class AuthService
         // Format token: remove ID prefix and add Bearer
         $tokenParts = explode('|', $token->plainTextToken);
         $formattedToken = 'Bearer ' . ($tokenParts[1] ?? $tokenParts[0]);
+
+        // Runs for every way to sign in: password, mail link and quick login.
+        HookManager::call('user.session.created', $this->user);
 
         return [
             'token' => $this->user->token,

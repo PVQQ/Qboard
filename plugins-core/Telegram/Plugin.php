@@ -10,7 +10,13 @@ use App\Services\Plugin\HookManager;
 use App\Services\TelegramService;
 use App\Services\TicketService;
 use App\Utils\Helper;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Log;
+
+require_once __DIR__ . '/Markdown.php';
+require_once __DIR__ . '/NodeWatch.php';
+require_once __DIR__ . '/AdminSignIns.php';
+require_once __DIR__ . '/SubscriptionReminders.php';
 
 class Plugin extends AbstractPlugin
 {
@@ -34,9 +40,66 @@ class Plugin extends AbstractPlugin
     $this->listen('telegram.message.unhandled', [$this, 'handleUnknownCommand'], 10);
     $this->listen('telegram.message.error', [$this, 'handleError'], 10);
     $this->filter('telegram.bot.commands', [$this, 'addBotCommands'], 10);
+    $this->listen('user.session.created', [$this, 'sendAdminSignInNotify'], 10);
     $this->listen('ticket.create.after', [$this, 'sendTicketNotify'], 10);
     $this->listen('ticket.reply.user.after', [$this, 'sendTicketNotify'], 10);
     $this->listen('payment.notify.success', [$this, 'sendPaymentNotify'], 10);
+  }
+
+  public function schedule(Schedule $schedule): void
+  {
+    if (blank(admin_setting('telegram_bot_token'))) {
+      return;
+    }
+
+    if ($this->getConfig('enable_node_notify', true)) {
+      $schedule->call(function (): void {
+        foreach ((new NodeWatch())->check($this->nodeOfflineMinutes()) as $message) {
+          (new TelegramService())->sendMessageWithAdmin($message);
+        }
+      })->name('telegram:nodes')->everyMinute()->onOneServer()->withoutOverlapping(5);
+    }
+
+    if ($this->getConfig('enable_member_remind', false)) {
+      $schedule->call(function (): void {
+        (new SubscriptionReminders())->send(min(30, max(1, (int) $this->getConfig('member_remind_days', 3))));
+      })->name('telegram:reminders')->dailyAt('11:30')->onOneServer();
+    }
+  }
+
+  private function nodeOfflineMinutes(): int
+  {
+    $minutes = (int) $this->getConfig('node_offline_minutes', 10);
+    // Nodes only report when they fetch their users, so always allow for three of those.
+    $threeReports = (int) ceil((int) admin_setting('server_pull_interval', 60) * 3 / 60);
+
+    return max($minutes > 0 ? $minutes : 10, 5, $threeReports);
+  }
+
+  public function sendAdminSignInNotify(User $user): void
+  {
+    if (!$user->is_admin || !$this->getConfig('enable_admin_login_notify', true)
+      || blank(admin_setting('telegram_bot_token'))) {
+      return;
+    }
+
+    // A failing notice must never stop an administrator from signing in.
+    try {
+      $ip = request()->ip();
+      $signIns = new AdminSignIns();
+      $message = $signIns->check($user, $ip, (string) request()->userAgent(), $this->region($ip));
+      if ($message) {
+        $this->telegramService->sendMessageWithAdmin($message);
+        $signIns->remember($user, $ip);
+      }
+    } catch (\Throwable $e) {
+      Log::error('管理员登录通知发送失败', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+    }
+  }
+
+  private function region(?string $ip): string
+  {
+    return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ? (string) (new \Ip2Region())->simple($ip) : '';
   }
 
   public function sendPaymentNotify(Order $order): void
