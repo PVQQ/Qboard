@@ -1,6 +1,6 @@
 # Quick Deployment Guide with Docker Compose
 
-This guide explains how to quickly deploy Xboard using Docker Compose. By default, it uses SQLite database, eliminating the need for a separate MySQL installation.
+This guide explains how to quickly deploy Qboard using Docker Compose. By default, it uses SQLite database, eliminating the need for a separate MySQL installation.
 
 The Xboard container must run **PHP 8.2.37 or later**, with the latest security patch for its PHP release series. Host PHP is not required.
 
@@ -22,6 +22,8 @@ systemctl start docker
    git clone -b main --depth 1 https://github.com/PVQQ/Qboard
    cd Qboard
    cp compose.sample.yaml compose.yaml
+   touch .env
+   mkdir -p .docker/.data storage/logs storage/theme plugins
    ```
 
 2. Install database:  
@@ -31,7 +33,6 @@ systemctl start docker
 docker compose run -it --rm \
     -e ENABLE_SQLITE=true \
     -e ENABLE_REDIS=true \
-    -e ADMIN_ACCOUNT=admin@demo.com \
     xboard php artisan xboard:install
 ```
 - Custom configuration installation (Advanced users)
@@ -43,7 +44,7 @@ docker compose run -it --rm xboard php artisan xboard:install
 >
 > | File | Network | When to use |
 > |------|---------|-------------|
-> | `compose.sample.yaml` | bridge + ports `7001:7001` | bare docker, custom reverse proxy, aaPanel + Docker (default) |
+> | `compose.sample.yaml` | bridge + ports `127.0.0.1:7001:7001` | bare docker, custom reverse proxy, aaPanel + Docker (default) |
 > | `compose.host.sample.yaml` | `network_mode: host` | aaPanel native (openresty on host) |
 > | `compose.1panel.sample.yaml` | bridge + external `1panel-network` | 1Panel users (so the container can reach 1Panel-managed MySQL/Redis) |
 > | `compose.split.sample.yaml` | multi-container (web/horizon/ws-server/redis split) | K8s migration, advanced scaling |
@@ -57,31 +58,12 @@ docker compose up -d
 
 4. Access the site:
 - Default port: 7001
-- Website URL: http://your-server-ip:7001
+- Website URL: http://127.0.0.1:7001 (on the host)
 
-### 3. Version Updates
+### 3. Updates and rollback
 
-```bash
-cd Qboard
-docker compose pull && docker compose up -d
-```
+For existing Xboard installations follow the [migration guide](../../xboard-upgrade.md). Keep the original key, database, volumes and Compose project. Never run the installer on an existing site.
 
-The container always runs `php artisan xboard:update` (migrate + plugin install + version cache + theme refresh) on boot, so no extra command is required.
+Back up and test on isolated copies first. With writes stopped and a verified image selected, run `docker compose pull xboard && docker compose up -d --no-deps --force-recreate xboard`. The default entrypoint runs the updater when the mounted .env contains INSTALLED=true or INSTALLED=1. Inspect startup logs and `docker compose exec -T xboard php artisan migrate:status`.
 
-> **Using a `compose.yaml` from before 2026-04-19?** That template did not auto-run `xboard:update` on container start, so use the following command to upgrade instead:
-> ```bash
-> docker compose pull && docker compose run -it --rm web php artisan xboard:update && docker compose up -d
-> ```
-
-For security, upgrade to an image running **PHP 8.2.37 or later** with the latest security fixes for its PHP release series.
-
-### 4. Version Rollback
-
-1. Modify the version number in `docker-compose.yaml` to the version you want to roll back to
-2. Execute: `docker compose up -d`
-
-### Important Notes
-
-- If you need to use MySQL, please install it separately and redeploy
-- Code changes require service restart to take effect
-- You can configure Nginx reverse proxy to use port 80 
+To roll back, stop all writers, reconcile new transactions and restore the matching database, files, Redis and previous image.

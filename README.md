@@ -1,8 +1,18 @@
 # Qboard
 
-Qboard 是一个订阅管理面板。你可以给用户分配套餐和节点，按节点核对流量，用 Stripe 收款。
+Qboard 是基于 [Xboard](https://github.com/cedar2025/Xboard) 的订阅管理面板。你可以给用户分配套餐和节点，按节点核对流量，用 Stripe 收款。
 
 **已有站点请先用备份试迁。** 当前版本仍在开发，尚未完成生产环境的迁移验证。请保留原站点、数据库和密钥，等试迁和回退都验证通过后再切换。
+
+## 安装与升级
+
+| 使用场景 | 操作指南 |
+| --- | --- |
+| 已有 Xboard | [Docker Compose、分离部署和源码升级](docs/xboard-upgrade.md) · [1Panel 迁移](docs/1panel-migration.md) |
+| 全新站点 | [Docker 快速安装](docs/docker.md) |
+| 节点通知、登录提醒和到期提醒 | [Telegram 设置](plugins-core/Telegram/README.md) |
+
+已有站点请保留原 `.env`、`APP_KEY`、数据库和持久化目录。先运行 `php artisan qboard:preflight` 检查节点，再按部署方式升级。不要在旧站执行安装命令。
 
 ## 节点与订阅
 
@@ -52,7 +62,7 @@ Qboard 只保留独立节点。原「服务器管理」中的机器令牌、批�
 
 切换时只让一套服务处理正式订单和流量上报。如果切换后已有新付款或新流量，回退前先保存并核对这部分记录，直接恢复旧备份会丢失新增数据。
 
-在 1Panel 上部署的站点，可参考[挂载检查、试迁与回退](docs/1panel-migration.md)。文中的镜像地址是示例，实际部署以对应版本的发布说明为准。
+在 1Panel 上部署的站点，可参考[挂载检查、试迁与回退](docs/1panel-migration.md)。生产环境建议固定试迁通过的镜像摘要。
 
 ## 许可
 

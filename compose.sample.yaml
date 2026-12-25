@@ -13,7 +13,7 @@ services:
     image: ghcr.io/pvqq/qboard:latest
     restart: unless-stopped
     ports:
-      - "7001:7001"
+      - "127.0.0.1:7001:7001"
     volumes:
       - ./.env:/www/.env
       - ./.docker/.data/:/www/.docker/.data
