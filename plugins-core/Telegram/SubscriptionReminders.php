@@ -12,8 +12,18 @@ use Illuminate\Support\Facades\Cache;
 /** Tells members in Telegram that their plan is about to end or their traffic is running out. */
 final class SubscriptionReminders
 {
+    private const SENT_ON = 'telegram_reminders_sent_on';
+
+    /** Whether today's reminders are still waiting, because it is early or an attempt has failed. */
+    public function due(): bool
+    {
+        return Cache::get(self::SENT_ON) !== now()->toDateString();
+    }
+
+    /** After a failure this can run again. It leaves out the members who already have their message. */
     public function send(int $days): void
     {
+        $today = now()->toDateString();
         $now = now()->timestamp;
 
         $this->members('remind_expire')
@@ -53,6 +63,8 @@ final class SubscriptionReminders
                     )
                 );
             });
+
+        Cache::put(self::SENT_ON, $today, 86400);
     }
 
     private function members(string $wantsReminder): Builder
@@ -66,7 +78,8 @@ final class SubscriptionReminders
 
     private function once(User $user, string $event, int $rememberDays, string $message): void
     {
-        if (!Cache::add("telegram_reminder:{$user->id}:$event", 1, $rememberDays * 86400)) {
+        $key = "telegram_reminder:{$user->id}:$event";
+        if (Cache::has($key)) {
             return;
         }
         $url = admin_setting('app_url');
@@ -75,5 +88,7 @@ final class SubscriptionReminders
             Markdown::escape((string) admin_setting('app_name', 'Qboard')) . "\n$message\n账号：" . Markdown::escape($user->email)
                 . ($url ? "\n$url" : '')
         )->onQueue('send_email_mass'); // The queue for bulk messages, so that they never hold up an alert.
+        // Only now. If the queue refuses the message, the member still has to get it.
+        Cache::put($key, 1, $rememberDays * 86400);
     }
 }

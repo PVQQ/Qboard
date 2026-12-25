@@ -54,16 +54,15 @@ class Plugin extends AbstractPlugin
 
     if ($this->getConfig('enable_node_notify', true)) {
       $schedule->call(function (): void {
-        foreach ((new NodeWatch())->check($this->nodeOfflineMinutes()) as $message) {
-          (new TelegramService())->sendMessageWithAdmin($message);
-        }
+        (new NodeWatch())->check($this->nodeOfflineMinutes(), (new TelegramService())->sendMessageWithAdmin(...));
       })->name('telegram:nodes')->everyMinute()->onOneServer()->withoutOverlapping(5);
     }
 
     if ($this->getConfig('enable_member_remind', false)) {
       $schedule->call(function (): void {
         (new SubscriptionReminders())->send(min(30, max(1, (int) $this->getConfig('member_remind_days', 3))));
-      })->name('telegram:reminders')->dailyAt('11:30')->onOneServer();
+      })->name('telegram:reminders')->everyTenMinutes()->between('11:30', '21:00')
+        ->when(fn (): bool => (new SubscriptionReminders())->due())->onOneServer()->withoutOverlapping(60);
     }
   }
 

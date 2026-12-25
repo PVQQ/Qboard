@@ -207,7 +207,7 @@ class TelegramAlertsTest extends TestCase
         $schedule = new Schedule();
         app(PluginManager::class)->registerPluginSchedules($schedule);
         $this->assertSame(
-            [['telegram:nodes', '* * * * *', true, true], ['telegram:reminders', '30 11 * * *', true, false]],
+            [['telegram:nodes', '* * * * *', true, true], ['telegram:reminders', '*/10 * * * *', true, true]],
             array_map(fn ($event) => [
                 $event->description, $event->expression, $event->onOneServer, $event->withoutOverlapping,
             ], $schedule->events())
@@ -319,6 +319,80 @@ class TelegramAlertsTest extends TestCase
             $this->travel($days)->days();
             $this->assertSame([], $this->runTask('telegram:reminders'));
         }
+    }
+
+    /** The queue refuses messages from the given one on. */
+    private function whileTheQueueIsAway(int $accepted, callable $act): void
+    {
+        $bus = Bus::getFacadeRoot();
+        Bus::shouldReceive('dispatch')->andReturnUsing(function ($job) use ($bus, &$accepted) {
+            if ($accepted-- > 0) {
+                return $bus->dispatch($job);
+            }
+            throw new \RuntimeException('Redis is away');
+        });
+        $failed = false;
+        try {
+            $act();
+        } catch (\RuntimeException) {
+            $failed = true;
+        }
+        Bus::swap($bus);
+        $this->assertTrue($failed);
+    }
+
+    public function test_an_outage_is_still_reported_after_the_queue_was_away(): void
+    {
+        $node = $this->node('Tokyo');
+        $this->minutes(1, $node);
+        $this->assertSame([], $this->minutes(9));
+        $this->whileTheQueueIsAway(0, fn () => $this->minutes(1));
+        $this->assertStringContainsString('节点离线', $this->minutes(1)[0]);
+        $this->assertSame([], $this->minutes(3));
+
+        $this->whileTheQueueIsAway(0, fn () => $this->minutes(1, $node));
+        $this->assertStringContainsString('节点已恢复', $this->minutes(1, $node)[0]);
+        $this->assertSame([], $this->minutes(3, $node));
+
+        // One node is lost and one comes back in the same minute, and only the first message is accepted.
+        $paris = $this->node('Paris');
+        $this->minutes(1, $node, $paris);
+        $this->minutes(10, $paris);
+        $this->assertSame([], $this->minutes(9));
+        $this->whileTheQueueIsAway(1, fn () => $this->minutes(1, $node));
+        $this->assertStringContainsString('Paris', $this->sent()[self::ADMIN_CHAT][0]);
+        $messages = $this->minutes(2, $node);
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString("节点已恢复*\nTokyo", $messages[0]);
+    }
+
+    public function test_reminders_continue_after_the_queue_was_away(): void
+    {
+        $this->configure(['enable_member_remind' => true]);
+        foreach ([1, 2, 3] as $chat) {
+            $this->member("member$chat", ['telegram_id' => $chat, 'plan_id' => 1, 'transfer_enable' => 1000, 'expired_at' => now()->timestamp + 3600]);
+        }
+        $due = function (): bool {
+            $schedule = new Schedule();
+            app(PluginManager::class)->registerPluginSchedules($schedule);
+
+            return collect($schedule->events())->firstWhere('description', 'telegram:reminders')->filtersPass($this->app);
+        };
+        $this->travelTo(now()->setTime(11, 30));
+        $this->assertTrue($due());
+        // The first message is sent, the second is not.
+        $this->whileTheQueueIsAway(1, fn () => $this->runTask('telegram:reminders'));
+        $this->assertSame([1], array_keys($this->sent()));
+        $this->travel(10)->minutes();
+        $this->assertTrue($due());
+        $this->assertSame([2, 3], array_keys($this->runTask('telegram:reminders')));
+        $this->travel(10)->minutes();
+        $this->assertFalse($due());
+
+        $this->travelTo(now()->addDay()->setTime(11, 20));
+        $this->assertFalse($due());
+        $this->travel(10)->minutes();
+        $this->assertTrue($due());
     }
 
     public function test_nothing_is_scheduled_without_a_bot(): void

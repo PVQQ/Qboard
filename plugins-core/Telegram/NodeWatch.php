@@ -13,8 +13,12 @@ final class NodeWatch
     private const STATE = 'telegram_node_watch';
     private const LISTED = 20;
 
-    /** @return string[] The messages to send. Each outage and each recovery is reported once. */
-    public function check(int $minutes): array
+    /**
+     * Reports each outage and each recovery once.
+     *
+     * @param callable(string): void $send
+     */
+    public function check(int $minutes, callable $send): void
     {
         $now = now()->timestamp;
         $state = Cache::get(self::STATE) ?? [];
@@ -50,12 +54,20 @@ final class NodeWatch
             array_unshift($lost, '所有节点都已离线，也可能是节点无法访问面板。');
         }
 
-        Cache::forever(self::STATE, ['ran_at' => $now, 'since' => $watchingSince, 'seen' => $seen, 'down' => $down]);
-
-        return array_values(array_filter([
-            $this->message('🔴 *节点离线*', $lost),
-            $this->message('🟢 *节点已恢复*', $recovered),
-        ]));
+        // Only what has been reported counts. After a failure, the next check finds the rest again.
+        $reported = $state['down'] ?? [];
+        try {
+            if ($lost) {
+                $send($this->message('🔴 *节点离线*', $lost));
+            }
+            $reported = $down + $reported;
+            if ($recovered) {
+                $send($this->message('🟢 *节点已恢复*', $recovered));
+            }
+            $reported = $down;
+        } finally {
+            Cache::forever(self::STATE, ['ran_at' => $now, 'since' => $watchingSince, 'seen' => $seen, 'down' => $reported]);
+        }
     }
 
     private function label(Server $node): string
@@ -64,11 +76,8 @@ final class NodeWatch
         return Markdown::escape(Str::limit($node->name, 40)) . ' (' . Markdown::escape(Str::limit((string) $node->host, 60)) . ')';
     }
 
-    private function message(string $title, array $lines): ?string
+    private function message(string $title, array $lines): string
     {
-        if (!$lines) {
-            return null;
-        }
         $more = count($lines) - self::LISTED;
 
         return "$title\n" . implode("\n", array_slice($lines, 0, self::LISTED))
