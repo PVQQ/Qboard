@@ -338,21 +338,20 @@ class OrderService
     }
 
     /**
-     * The optional gateway check runs on the locked order. A false result
+     * The optional check runs on the locked order. A false result
      * acknowledges a non-paying event. Invalid events must throw.
      * @param (\Closure(Order): bool)|null $confirm
-     * @param bool $override Accept a delayed order by hand after the gateway gave no answer.
      */
-    public function paid(string $callbackNo, ?\Closure $confirm = null, bool $override = false): bool
+    public function paid(string $callbackNo, ?\Closure $confirm = null): bool
     {
         $this->paymentApplied = $this->paymentRejected = false;
         try {
-            [$order, $shouldDispatch] = DB::transaction(function () use ($callbackNo, $confirm, $override) {
+            [$order, $shouldDispatch] = DB::transaction(function () use ($callbackNo, $confirm) {
                 $order = $this->lockCurrentOrder();
                 if (!$order) {
                     throw new \RuntimeException('Order not found.');
                 }
-                if (!$confirm && !$override && $order->awaitingPaymentResult()) {
+                if (!$confirm && $order->awaitingPaymentResult()) {
                     throw new \DomainException('Waiting for payment confirmation');
                 }
                 if ($confirm && !$confirm($order)) {

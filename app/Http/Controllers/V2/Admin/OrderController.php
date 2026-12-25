@@ -159,9 +159,17 @@ class OrderController extends Controller
             return $this->fail($this->blockedReason($order));
         }
 
+        // The buyer can open a payment page between that look at the gateway and the lock on the order.
+        $confirm = function (Order $locked) use ($settled): bool {
+            if ($locked->checkoutOpen()
+                || ($settled !== CheckoutSettlement::UNKNOWN && $locked->awaitingPaymentResult())) {
+                throw new \DomainException('The buyer may still pay');
+            }
+            return true;
+        };
         $orderService = new OrderService($order);
-        if (!$orderService->paid('manual_operation', override: $settled === CheckoutSettlement::UNKNOWN)) {
-            return $this->fail([500, '更新失败']);
+        if (!$orderService->paid('manual_operation', $confirm)) {
+            return $this->fail($orderService->paymentRejected() ? $this->blockedReason($order) : [500, '更新失败']);
         }
         return $this->success(true);
     }

@@ -12,10 +12,8 @@ use App\Services\OrderService;
 use App\Services\PaymentService;
 use App\Services\Plugin\HookManager;
 use App\Services\Plugin\PluginManager;
-use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
@@ -578,7 +576,7 @@ class StripeTest extends TestCase
         $wallet = $this->epay();
         $armed = true;
         // A second tab opens a new page after the first is closed and before the order is locked.
-        Event::listen(TransactionBeginning::class, function () use (&$armed) {
+        DB::connection()->beforeStartingTransaction(function () use (&$armed) {
             if ($armed && ($this->order->fresh()->payment_attempt['state'] ?? null) === 'closed') {
                 $armed = false;
                 DB::table('v2_order')->where('id', $this->order->id)->update(['payment_attempt' => json_encode([
@@ -586,7 +584,7 @@ class StripeTest extends TestCase
                 ])]);
             }
         });
-        foreach ([fn () => $this->switchTo($wallet), fn () => $this->buyerCancels()] as $act) {
+        foreach ([fn () => $this->switchTo($wallet), fn () => $this->buyerCancels(), fn () => $this->admin('paid')] as $act) {
             $armed = true;
             $this->checkout()->assertOk();
             $act()->assertStatus(409);
@@ -594,6 +592,22 @@ class StripeTest extends TestCase
             $this->assertSame('cs_second', $this->order->payment_attempt['session']);
             $this->order->update(['payment_attempt' => null]);
         }
+    }
+
+    public function test_money_from_another_gateway_opens_the_order_while_a_stripe_page_is_open(): void
+    {
+        $this->epay();
+        $notice = ['pid' => '1', 'trade_no' => 'EPAY1', 'out_trade_no' => 'ORDER001', 'type' => 'alipay', 'money' => '10.00', 'trade_status' => 'TRADE_SUCCESS'];
+        ksort($notice);
+        $notice += ['sign' => md5(urldecode(http_build_query($notice)) . 'fixture'), 'sign_type' => 'MD5'];
+        // Only an administrator has to wait for the buyer to leave the page. This money is already here.
+        $this->checkout()->assertOk();
+        $this->get('/api/v1/guest/payment/notify/EPay/wallet?' . http_build_query($notice))->assertOk();
+        $this->assertSame(Order::STATUS_COMPLETED, $this->order->refresh()->status);
+        $this->assertSame('EPAY1', $this->order->callback_no);
+        // If the buyer pays there too, a person has to send that money back.
+        $this->send()->assertOk();
+        $this->assertAlerts(1);
     }
 
     public function test_any_stripe_channel_can_credit_an_order_from_another_channel(): void
