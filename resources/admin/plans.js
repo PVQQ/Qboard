@@ -4,13 +4,13 @@ function BoardPlanName({plan}) {
     const {name, tags, transfer_enable, speed_limit, device_limit, capacity_limit, active_users_count, group} = plan;
     const limits = [
         transfer_enable + ' GB',
-        speed_limit ? speed_limit + ' Mbps' : boardText('不限速', 'no speed limit'),
-        device_limit ? device_limit + boardText(' 台设备', device_limit === 1 ? ' device' : ' devices') : boardText('不限设备', 'any devices'),
+        speed_limit ? speed_limit + ' Mbps' : boardText('不限速', 'no speed limit', 'без ограничения скорости'),
+        device_limit ? device_limit + boardText(' 台设备', device_limit === 1 ? ' device' : ' devices', ' устр.') : boardText('不限设备', 'any devices', 'любое число устройств'),
     ];
-    const seats = capacity_limit == null ? null : boardText('名额 ', 'Seats ') + (active_users_count || 0) + ' / ' + capacity_limit;
-    return el('div', {className:'whitespace-nowrap'}, name,
-        [limits.join(', '), group && boardText('权限组 ', 'Group ') + group.name, tags?.join(', '), seats].filter(Boolean).map((line, index) =>
-            el('div', {key:index, className:'text-xs font-normal text-muted-foreground'}, line)));
+    const seats = capacity_limit == null ? null : boardText('名额 ', 'Seats ', 'Мест ') + (active_users_count || 0) + ' / ' + capacity_limit;
+    return el('div', {className:'whitespace-nowrap'}, el('div', {style:{maxWidth:'18rem', whiteSpace:'normal', overflowWrap:'anywhere'}}, name),
+        [limits.join(', '), group && boardText('权限组 ', 'Group ', 'Группа ') + group.name, tags?.join(', '), seats].filter(Boolean).map((line, index) =>
+            el('div', {key:index, className:'text-xs font-normal text-muted-foreground', style:{maxWidth:'22rem', overflow:'hidden', textOverflow:'ellipsis'}}, line)));
 }
 function BoardPrices({prices, t}) {
     const el = H.createElement;
