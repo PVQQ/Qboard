@@ -1,7 +1,7 @@
 {
     "name": "Telegram Bot 集成",
     "code": "telegram",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "description": "Telegram Bot 消息处理和命令系统",
     "author": "XBoard Team",
     "require": {
@@ -19,6 +19,36 @@
             "default": true,
             "label": "开启支付通知",
             "description": "是否开启支付成功的 Telegram 通知功能"
+        },
+        "enable_node_notify": {
+            "type": "boolean",
+            "default": true,
+            "label": "开启节点离线通知",
+            "description": "节点停止上报时通知管理员，恢复后再通知一次"
+        },
+        "node_offline_minutes": {
+            "type": "string",
+            "default": "10",
+            "label": "节点离线判定时间（分钟）",
+            "description": "节点超过这段时间没有上报就视为离线。最少 5 分钟，并且不少于节点拉取间隔的 3 倍"
+        },
+        "enable_admin_login_notify": {
+            "type": "boolean",
+            "default": true,
+            "label": "开启管理员登录通知",
+            "description": "管理员从新的网络登录时发送通知"
+        },
+        "enable_member_remind": {
+            "type": "boolean",
+            "default": false,
+            "label": "开启用户到期和流量提醒",
+            "description": "每天 11:30 提醒已绑定 Telegram 的用户。用户在个人中心关闭提醒后不会收到"
+        },
+        "member_remind_days": {
+            "type": "string",
+            "default": "3",
+            "label": "到期前几天提醒",
+            "description": "进入这个期限时提醒一次，最后一天再提醒一次"
         },
         "start_welcome_title": {
             "type": "string",
