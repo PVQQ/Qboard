@@ -352,6 +352,37 @@ class GatewayNotificationTest extends TestCase
         $this->assertOpened(false);
     }
 
+    public function test_alipay_shows_a_code_and_opens_the_order(): void
+    {
+        $alipay = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        openssl_pkey_export($alipay, $privateKey);
+        $bare = fn (string $pem) => preg_replace('/-----.*?-----|\s/', '', $pem);
+        $this->gateway('alipay_f2f', 'AlipayF2F', [
+            'app_id' => '2021', 'private_key' => $bare($privateKey), 'public_key' => $bare(openssl_pkey_get_details($alipay)['key']),
+        ]);
+        Http::preventStrayRequests()->fake(['openapi.alipay.com/*' => Http::response([
+            'alipay_trade_precreate_response' => ['msg' => 'Success', 'qr_code' => 'https://qr.example.test/1'],
+        ])]);
+        Sanctum::actingAs(User::first());
+        $this->postJson('/api/v1/user/order/checkout', ['trade_no' => 'ORDER001', 'method' => $this->order->payment_id])
+            ->assertOk()->assertJson(['type' => 0, 'data' => 'https://qr.example.test/1']);
+
+        $params = [
+            'app_id' => '2021', 'notify_id' => 'n1', 'out_trade_no' => 'ORDER001', 'total_amount' => '10.50',
+            'trade_no' => 'A1', 'trade_status' => 'TRADE_SUCCESS',
+        ];
+        openssl_sign(urldecode(http_build_query($params)), $signature, $alipay, OPENSSL_ALGO_SHA256);
+        $notify = fn (string $sign) => $this->post('/api/v1/guest/payment/notify/AlipayF2F/gateway', $params + [
+            'sign' => $sign, 'sign_type' => 'RSA2',
+        ]);
+        $notify(base64_encode('forged'))->assertUnprocessable();
+        $this->assertOpened(false);
+        $notify(base64_encode($signature))->assertOk()->assertSee('success');
+        $this->assertOpened(true);
+        $notify(base64_encode($signature))->assertOk();
+        $this->assertSame([], $this->reported);
+    }
+
     private function coinPayments(array $changes = [], string $query = ''): TestResponse
     {
         $body = http_build_query($changes + [
