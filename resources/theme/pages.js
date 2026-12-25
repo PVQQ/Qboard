@@ -368,9 +368,17 @@ function boardMark(text, words) {
 // Browsers offer to translate a page by the language that it declares while it loads. The theme changes its pages without
 // loading, so guides in another language than the rest of the site get a load of their own, with their language in the address.
 const boardForeign = new URLSearchParams(window.location.search).get('guides');
-/** Loads the page again when it declares another language than this one. Returns whether it does. */
+/**
+ * Whether the browser of the member is set to this language. Then it offers no translation of it.
+ * Most browsers also have English in navigator.languages, and translate it all the same.
+ */
+function boardReads(language) {
+    const plain = code => code.toLowerCase().replace(/^zh-(tw|hk|mo|hant).*/, 'hant').split('-')[0];
+    return plain(navigator.language) === plain(language);
+}
+/** Loads the page again when it should declare another language than now. Returns whether it does. */
 function boardDeclare(language, path, onward = false) {
-    const foreign = language === boardLocale() ? null : language;
+    const foreign = language === boardLocale() || boardReads(language) ? null : language;
     if (foreign === boardForeign) return false;
     const address = new URL(window.location.href);
     address.hash = '#' + path;
@@ -380,14 +388,25 @@ function boardDeclare(language, path, onward = false) {
     return true;
 }
 board.router.beforeEach((to, from) => !boardForeign || to.path === '/knowledge' || !boardDeclare(boardLocale(), to.fullPath, from.matched.length > 0));
-/** Marks what is already in the language of the member, so that the browser leaves it alone. */
+/** Marks what is in the language of the site. The browser leaves it alone when the member reads that language. */
 function boardOwn(attributes = {}) {
-    return boardForeign ? {translate:'no', ...attributes} : attributes;
+    if (!boardForeign) return attributes;
+    return {lang:boardLocale(), ...(boardReads(boardLocale()) && {translate:'no'}), ...attributes};
+}
+if (boardForeign) {
+    // The menu and the bar at the top come later than this, and on a phone the menu comes when it is opened.
+    new MutationObserver(() => document.querySelectorAll('aside, header, .n-drawer').forEach(part => {
+        if (!part.lang && !part.closest('.qb')) Object.entries(boardOwn()).forEach(([name, value]) => part.setAttribute(name, value));
+    })).observe(document.documentElement, {childList:true, subtree:true});
 }
 function boardLanguageName(code) {
     const name = {'zh-CN':'zh-Hans', 'zh-TW':'zh-Hant'}[code] || code.slice(0, 2);
-    // Browsers from before 2021 do not have the names.
-    return !Intl.DisplayNames ? code : new Intl.DisplayNames([boardLocale()], {type:'language'}).of(name);
+    try {
+        return new Intl.DisplayNames([boardLocale()], {type:'language'}).of(name);
+    } catch {
+        // A browser from before 2021, or a language that does not exist.
+        return code;
+    }
 }
 
 // The theme builds a page again whenever its address changes. This keeps the list, the search and the position
@@ -433,8 +452,8 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
         const count = {};
         articles.value.forEach(({language}) => { count[language] = (count[language] || 0) + 1; });
         const usual = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
-        // The skeleton stays until the page loads again.
-        if (boardDeclare(article.value?.language || usual || boardLocale(), route.fullPath)) await new Promise(() => {});
+        // The member may have gone to another page by now. Otherwise the skeleton stays until the page loads again.
+        if (route.path === '/knowledge' && boardDeclare(article.value?.language || usual || boardLocale(), route.fullPath)) await new Promise(() => {});
     });
     const scroller = () => document.querySelector('section.cus-scroll-y');
     /** A browser that has translated the list shows other words than the ones that came from the server. */
@@ -447,7 +466,7 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
             });
         });
     }
-    const foreign = language => language !== boardLocale() && h('p', boardOwn({class:'qb-foreign'}), boardSay('foreign', {language:boardLanguageName(language)}));
+    const foreign = language => language !== boardLocale() && !boardReads(language) && h('p', boardOwn({class:'qb-foreign', dir:'auto'}), boardSay('foreign', {language:boardLanguageName(language)}));
     board.onMounted(async () => {
         await page.run();
         if (!article.value) requestAnimationFrame(() => { if (scroller()) scroller().scrollTop = cache.position; });
@@ -499,8 +518,19 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
             heading.id = 'qb-part-' + index;
             return {id:heading.id, text:heading.textContent, sub:heading.tagName === 'H3'};
         });
-        // A translated command or address does not work.
-        page.querySelectorAll('pre, code, kbd, .v2board-no-access').forEach(element => element.setAttribute('translate', 'no'));
+        // A translated command or address does not work, and the subscription link should not leave the browser.
+        page.querySelectorAll('pre, code, kbd, textarea, .v2board-no-access').forEach(element => element.setAttribute('translate', 'no'));
+        const texts = page.createTreeWalker(page.body, NodeFilter.SHOW_TEXT), found = [];
+        // These hold no elements.
+        const plain = 'style, script, textarea, select, svg, math';
+        while (texts.nextNode()) if (!texts.currentNode.parentElement.closest(plain)) found.push(texts.currentNode);
+        found.forEach(node => node.replaceWith(...node.data.split(/(\w+:\/\/[!-~]+|[\w+/=%-]{40,})/).map((part, index) => {
+            if (index % 2 === 0) return part;
+            const address = page.createElement('span');
+            address.setAttribute('translate', 'no');
+            address.textContent = part;
+            return address;
+        })));
         page.querySelectorAll('pre').forEach(block => {
             const frame = page.createElement('div'), button = page.createElement('button');
             frame.className = 'qb-code';
@@ -545,9 +575,6 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
             ]),
         ];
     }
-    board.onMounted(() => {
-        if (boardForeign) document.querySelectorAll('aside, header').forEach(element => { if (!element.closest('.qb')) element.setAttribute('translate', 'no'); });
-    });
     return () => boardPage(page.show(() => article.value ? read() : list()));
 }});
 

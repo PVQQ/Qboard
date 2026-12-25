@@ -57,7 +57,7 @@ function BoardTermsPage() {
             el('div', {className:'space-y-2'}, el('p', {className:'text-sm font-medium'}, boardText('页面地址', 'Address of the page', 'Адрес страницы')),
                 el('a', {href:address, target:'_blank', rel:'noopener', className:'text-sm text-muted-foreground underline', style:{overflowWrap:'anywhere'}}, address)),
             el(BoardField, {label:boardText('原文语言', 'Written in', 'Язык текста'), hint:boardText('浏览器会据此提供翻译。', 'Browsers go by this when they offer a translation.', 'По нему браузеры предлагают перевод.')},
-                el(BoardSelect, {value:item.language, onChange:language => set({language}), options:Object.entries(boardLanguages)}))),
+                el(BoardSelect, {value:item.language, onChange:language => set({language}), options:boardLanguageOptions(item.language)}))),
         }, el(BoardTitle, {value:item.title, onChange:title => set({title}), label:boardText('标题', 'Title', 'Заголовок')}), text),
     });
 }

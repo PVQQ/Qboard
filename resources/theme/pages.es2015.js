@@ -432,8 +432,12 @@ function boardMark(text, words) {
   return pattern ? text.split(new RegExp("(" + pattern + ")", "gi")).map((part, index) => index % 2 ? board.h("mark", part) : part) : text;
 }
 const boardForeign = new URLSearchParams(window.location.search).get("guides");
+function boardReads(language) {
+  const plain = (code) => code.toLowerCase().replace(/^zh-(tw|hk|mo|hant).*/, "hant").split("-")[0];
+  return plain(navigator.language) === plain(language);
+}
 function boardDeclare(language, path, onward = false) {
-  const foreign = language === boardLocale() ? null : language;
+  const foreign = language === boardLocale() || boardReads(language) ? null : language;
   if (foreign === boardForeign) return false;
   const address = new URL(window.location.href);
   address.hash = "#" + path;
@@ -443,11 +447,21 @@ function boardDeclare(language, path, onward = false) {
 }
 board.router.beforeEach((to, from) => !boardForeign || to.path === "/knowledge" || !boardDeclare(boardLocale(), to.fullPath, from.matched.length > 0));
 function boardOwn(attributes = {}) {
-  return boardForeign ? __spreadValues({ translate: "no" }, attributes) : attributes;
+  if (!boardForeign) return attributes;
+  return __spreadValues(__spreadValues({ lang: boardLocale() }, boardReads(boardLocale()) && { translate: "no" }), attributes);
+}
+if (boardForeign) {
+  new MutationObserver(() => document.querySelectorAll("aside, header, .n-drawer").forEach((part) => {
+    if (!part.lang && !part.closest(".qb")) Object.entries(boardOwn()).forEach(([name, value]) => part.setAttribute(name, value));
+  })).observe(document.documentElement, { childList: true, subtree: true });
 }
 function boardLanguageName(code) {
   const name = { "zh-CN": "zh-Hans", "zh-TW": "zh-Hant" }[code] || code.slice(0, 2);
-  return !Intl.DisplayNames ? code : new Intl.DisplayNames([boardLocale()], { type: "language" }).of(name);
+  try {
+    return new Intl.DisplayNames([boardLocale()], { type: "language" }).of(name);
+  } catch (e) {
+    return code;
+  }
 }
 let boardGuides = {};
 board.router.afterEach((to) => {
@@ -490,7 +504,7 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
       count[language] = (count[language] || 0) + 1;
     });
     const usual = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
-    if (boardDeclare(((_a = article.value) == null ? void 0 : _a.language) || usual || boardLocale(), route.fullPath)) yield new Promise(() => {
+    if (route.path === "/knowledge" && boardDeclare(((_a = article.value) == null ? void 0 : _a.language) || usual || boardLocale(), route.fullPath)) yield new Promise(() => {
     });
   }));
   const scroller = () => document.querySelector("section.cus-scroll-y");
@@ -503,7 +517,7 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
       });
     });
   }
-  const foreign = (language) => language !== boardLocale() && h("p", boardOwn({ class: "qb-foreign" }), boardSay("foreign", { language: boardLanguageName(language) }));
+  const foreign = (language) => language !== boardLocale() && !boardReads(language) && h("p", boardOwn({ class: "qb-foreign", dir: "auto" }), boardSay("foreign", { language: boardLanguageName(language) }));
   board.onMounted(() => __async(null, null, function* () {
     yield page.run();
     if (!article.value) requestAnimationFrame(() => {
@@ -566,7 +580,17 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
       heading.id = "qb-part-" + index;
       return { id: heading.id, text: heading.textContent, sub: heading.tagName === "H3" };
     });
-    page2.querySelectorAll("pre, code, kbd, .v2board-no-access").forEach((element) => element.setAttribute("translate", "no"));
+    page2.querySelectorAll("pre, code, kbd, textarea, .v2board-no-access").forEach((element) => element.setAttribute("translate", "no"));
+    const texts = page2.createTreeWalker(page2.body, NodeFilter.SHOW_TEXT), found = [];
+    const plain = "style, script, textarea, select, svg, math";
+    while (texts.nextNode()) if (!texts.currentNode.parentElement.closest(plain)) found.push(texts.currentNode);
+    found.forEach((node) => node.replaceWith(...node.data.split(/(\w+:\/\/[!-~]+|[\w+/=%-]{40,})/).map((part, index) => {
+      if (index % 2 === 0) return part;
+      const address = page2.createElement("span");
+      address.setAttribute("translate", "no");
+      address.textContent = part;
+      return address;
+    })));
     page2.querySelectorAll("pre").forEach((block) => {
       const frame = page2.createElement("div"), button = page2.createElement("button");
       frame.className = "qb-code";
@@ -618,11 +642,6 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
       ])
     ];
   }
-  board.onMounted(() => {
-    if (boardForeign) document.querySelectorAll("aside, header").forEach((element) => {
-      if (!element.closest(".qb")) element.setAttribute("translate", "no");
-    });
-  });
   return () => boardPage(page.show(() => article.value ? read() : list()));
 } });
 document.documentElement.lang = boardForeign || boardLocale();

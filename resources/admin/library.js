@@ -56,7 +56,7 @@ function BoardArticlePage() {
             el(BoardField, {label:t('form.category')}, el(u8e, {value:item.category, onChange:event => set({category:event.target.value}), list:'board-categories', autoComplete:'off', maxLength:255})),
             el('datalist', {id:'board-categories'}, categories.map(value => el('option', {key:value, value}))),
             el(BoardField, {label:boardText('原文语言', 'Written in', 'Язык статьи'), hint:boardText('浏览器会据此为使用其他语言的用户提供翻译。', 'Browsers go by this when they offer a translation.', 'По нему браузеры предлагают перевод.')},
-                el(BoardSelect, {value:item.language, onChange:language => set({language}), options:Object.entries(boardLanguages)})),
+                el(BoardSelect, {value:item.language, onChange:language => set({language}), options:boardLanguageOptions(item.language)})),
             el(BoardField, {label:boardText('显示给', 'Shown to', 'Кому показывать')}, el(BoardSelect, {value:item.all_languages ? 'all' : 'language', onChange:value => set({all_languages:value === 'all'}),
                 options:[['all', boardText('所有用户', 'All members', 'Всем пользователям')], ['language', boardText('仅使用该语言的用户', 'Only members who use this language', 'Только тем, кто использует этот язык')]]}))),
         }, el(BoardTitle, {value:item.title, onChange:title => set({title}), label:t('form.title')}), text),

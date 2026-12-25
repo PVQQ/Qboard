@@ -17,7 +17,7 @@ return [
         '...BoardKnowledgeColumns(n)',
     // The toolbar was wider than a small window.
     'className:"flex flex-wrap items-center gap-2 sm:flex-nowrap",children:[Q.jsx(X2t,{refreshData:t})' =>
-        'className:"flex flex-wrap items-center gap-2",children:[Q.jsx(X2t,{}),Q.jsx(BoardMerge,{articles:e.options.data,onMerged:t})',
+        'className:"flex flex-wrap items-center gap-2",children:[Q.jsx(BoardListMemory,{name:"articles",table:e}),Q.jsx(X2t,{}),Q.jsx(BoardMerge,{articles:e.options.data,onMerged:t})',
     // The sort order is saved for the whole list, so sorting needs the whole list in its own order.
     'gE.success("排序保存成功")}):o(!0)},_=NGt({data:a,columns:e4t(' =>
         'gE.success(boardText("排序保存成功","The order is saved.","Порядок сохранён."))}):(n([]),r([]),o(!0))},_=NGt({data:a,columns:e4t(',

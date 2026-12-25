@@ -22,9 +22,10 @@ return new class extends Migration {
         Schema::table('v2_knowledge', function (Blueprint $table) {
             $table->boolean('all_languages')->default(false)->comment('Shown to members of every language');
         });
-        // These articles are already shown to everyone. With several languages, each article has a copy for each language.
-        if (DB::table('v2_knowledge')->distinct()->count('language') === 1) {
-            DB::table('v2_knowledge')->update(['all_languages' => true]);
+        // Articles in a single language are already shown to everyone. With several, each article has a copy for each language.
+        $languages = DB::table('v2_knowledge')->where('show', true)->distinct()->pluck('language');
+        if ($languages->count() === 1) {
+            DB::table('v2_knowledge')->where('language', $languages->first())->update(['all_languages' => true]);
         }
     }
 

@@ -15,11 +15,14 @@ return [
         'onClick:()=>HQe.navigate("/finance/plan/edit/new"),children:[Q.jsx(YXt,{icon:"ion:add"}),Q.jsx("div",{children:r("plan.add")})]',
     'onClick:()=>{r(e),i(!0)},children:[Q.jsx(tet,{className:"h-4 w-4 text-muted-foreground hover:text-foreground"}),Q.jsx("span",{className:"sr-only",children:n("plan.columns.edit")})]' =>
         'onClick:()=>HQe.navigate("/finance/plan/edit/"+e.id),children:[Q.jsx(tet,{className:"h-4 w-4 text-muted-foreground hover:text-foreground"}),Q.jsx("span",{className:"sr-only",children:n("plan.columns.edit")})]',
+    'children:[Q.jsxs("div",{className:"flex flex-1 flex-wrap items-center gap-2 sm:flex-nowrap",children:[Q.jsxs(Lf,{variant:"outline",className:"space-x-2",size:"sm",' =>
+        'children:[Q.jsx(BoardListMemory,{name:"plans",table:e}),Q.jsxs("div",{className:"flex flex-1 flex-wrap items-center gap-2 sm:flex-nowrap",children:[Q.jsxs(Lf,{variant:"outline",className:"space-x-2",size:"sm",',
     'mobileGridFields:["prices","users_count","group"]}),Q.jsx(l6t,{})]' => 'mobileGridFields:["prices","users_count","group"]})]',
-    'const m=()=>{t(!1),i(null),d.reset(s6t)};return Q.jsx(htt,{open:e,onOpenChange:m,children:Q.jsx(XXt,{title:c(n?"plan.form.edit_title":"plan.form.add_title"),isSubmitting:s,onCancel:m,onSubmit:d.handleSubmit(' =>
-        'return Q.jsx(H.Fragment,{children:Q.jsx(BoardPlanShell,{t:c,unsaved:d.formState.isDirty,busy:s,onSave:d.handleSubmit(',
+    'const m=()=>{t(!1),i(null),d.reset(s6t)};return Q.jsx(htt,{open:e,onOpenChange:m,children:Q.jsx(XXt,{title:c(n?"plan.form.edit_title":"plan.form.add_title"),isSubmitting:s,onCancel:m,onSubmit:d.handleSubmit(async e=>{o(!0),' =>
+        'return Q.jsx(H.Fragment,{children:Q.jsx(BoardPlanShell,{t:c,form:d,unsaved:d.formState.isDirty,busy:s,onSave:d.handleSubmit(async e=>{const t={...d.getValues(),prices:{...d.getValues("prices")}};return o(!0),',
     // The page says next to its button that the plan is saved.
-    'e&&(gE.success(c(n?"plan.form.submit.success.update":"plan.form.submit.success.add")),m(),r())' => 'e&&r(d,e)',
+    'e&&(gE.success(c(n?"plan.form.submit.success.update":"plan.form.submit.success.add")),m(),r())' => 'e&&r(d,t,e)',
+    'n?d.reset({...s6t,...n}):d.reset(s6t)' => 'boardFillPlan(d,n)',
     // BoardPlanName shows the group.
     substr($bundle, $start, $end - $start) => '',
     'className:"max-w-32 truncate font-medium sm:max-w-72 md:max-w-[31rem]",children:e.getValue("name")})})' =>

@@ -88,17 +88,13 @@ function htmlView(say) {
         const block = view.state.doc.resolve(getPos()).parent.childCount === 1;
         const dom = document.createElement(block ? 'div' : 'span');
         dom.contentEditable = 'false';
-        let editing = false;
+        let editing = null;
 
         const button = (label, run, hint) => {
             const element = document.createElement('button');
             Object.assign(element, {type:'button', textContent:label, onclick:run});
             if (hint) element.title = hint;
             return element;
-        };
-        const change = value => {
-            const at = getPos(), {tr} = view.state;
-            view.dispatch(value.trim() ? tr.setNodeMarkup(at, undefined, {value}) : tr.delete(at, at + node.nodeSize));
         };
         const makeEditable = () => {
             const from = view.state.doc.resolve(getPos()).before();
@@ -107,15 +103,22 @@ function htmlView(say) {
             view.focus();
         };
         const editCode = () => {
-            const code = document.createElement('textarea'), actions = document.createElement('div');
+            const code = document.createElement('textarea'), actions = document.createElement('div'), before = node.attrs.value;
             code.value = node.attrs.value;
             code.rows = Math.min(16, code.value.split('\n').length + 1);
             code.spellcheck = false;
             code.setAttribute('aria-label', say.html);
+            // Every change goes into the text at once, so that saving does not miss it.
+            const type = value => value === node.attrs.value || view.dispatch(view.state.tr.setNodeMarkup(getPos(), undefined, {value}));
+            code.oninput = () => type(code.value);
+            const close = value => {
+                type(value);
+                editing = null;
+                value.trim() ? show() : view.dispatch(view.state.tr.delete(getPos(), getPos() + node.nodeSize));
+            };
             actions.className = 'be-actions';
-            actions.append(button(say.done, () => { editing = false; code.value === node.attrs.value ? show() : change(code.value); }),
-                button(say.cancel, () => { editing = false; show(); }));
-            editing = true;
+            actions.append(button(say.done, () => close(code.value)), button(say.cancel, () => close(before)));
+            editing = code;
             dom.replaceChildren(code, actions);
             code.focus();
         };
@@ -153,9 +156,11 @@ function htmlView(say) {
                 const changed = next.attrs.value !== node.attrs.value;
                 node = next;
                 if (changed && !editing) show();
+                // Undo in the text also goes back in here.
+                if (editing && editing.value !== node.attrs.value) editing.value = node.attrs.value;
                 return true;
             },
-            stopEvent: event => editing || event.target.tagName === 'BUTTON',
+            stopEvent: event => !!editing || event.target.tagName === 'BUTTON',
             ignoreMutation: () => true,
         };
     });

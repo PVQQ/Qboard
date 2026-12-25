@@ -13,4 +13,5 @@ return [
     substr($bundle, $start, $end - $start) =>
         'function U2t({dialogTrigger:e,defaultFormValues:t}){return Q.jsx(BoardOpen,{path:"/config/notice",id:t?.id,trigger:e,label:jy("notice").t("form.add.button")})}',
     '{path:"notice",lazy:' => '{path:"notice/edit/:id",Component:BoardNoticePage},{path:"notice",lazy:',
+    'children:[!i&&Q.jsx(U2t,{refetch:t}),' => 'children:[Q.jsx(BoardListMemory,{name:"notices",table:e}),!i&&Q.jsx(U2t,{}),',
 ];

@@ -36,7 +36,7 @@ class ArticleTest extends ContentTestCase
         $this->article(['title' => 'Only Japanese, for everyone', 'language' => 'ja-JP']);
         $this->article(['title' => 'Draft', 'language' => 'ko-KR', 'all_languages' => false, 'show' => false]);
         // Nothing would be left to read.
-        foreach (['ko-KR', 'ru-RU', ''] as $language) {
+        foreach (['ko-KR', 'ru-RU', '', ['en-US', 'zh-CN']] as $language) {
             $this->postJson($this->admin('/knowledge/merge'), ['language' => $language])->assertStatus(422);
         }
         $this->postJson($this->admin('/knowledge/merge'), ['language' => 'en-US'])->assertOk();
@@ -67,14 +67,18 @@ class ArticleTest extends ContentTestCase
     public function test_articles_that_everyone_saw_before_the_update_stay_visible(): void
     {
         $migration = require database_path('migrations/2026_12_25_000001_create_pages.php');
-        foreach ([['zh-CN' => 1], ['zh-CN' => 0, 'en-US' => 0]] as $languages) {
+        // The languages on the site, and which of them everyone sees after the update.
+        foreach ([[['zh-CN'], [], ['zh-CN']], [['zh-CN', 'en-US'], [], []], [['en-US'], ['zh-CN'], ['en-US']]] as [$published, $drafts, $everyone]) {
             $migration->down();
             DB::table('v2_knowledge')->delete();
-            foreach ($languages as $language => $all) {
-                DB::table('v2_knowledge')->insert(['language' => $language, 'category' => 'Start', 'title' => 'First', 'body' => 'Text', 'show' => 1, 'created_at' => 1, 'updated_at' => 1]);
+            foreach ([...$published, ...$drafts] as $language) {
+                DB::table('v2_knowledge')->insert([
+                    'language' => $language, 'category' => 'Start', 'title' => 'First', 'body' => 'Text', 'show' => in_array($language, $published),
+                    'created_at' => 1, 'updated_at' => 1,
+                ]);
             }
             $migration->up();
-            $this->assertEquals($languages, DB::table('v2_knowledge')->pluck('all_languages', 'language')->all());
+            $this->assertSame($everyone, DB::table('v2_knowledge')->where('all_languages', true)->pluck('language')->all());
         }
     }
 }

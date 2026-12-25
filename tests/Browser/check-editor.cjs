@@ -14,11 +14,13 @@ const articles = [{id:1, title:'Old', body:article}, {id:2, title:'Html', body:[
     {id:5, title:'More tables', body:`<table><tr><th>A</th><th align="right">B</th></tr><tr><td>1</td><td align="right">2</td></tr></table>\n${hours}\n<p><s>Windows</s> {{subscribeUrl}}</p>`}]
     .map(item => ({...item, category:'Start', language:'zh-CN', show:true, all_languages:false, updated_at:1766600000}));
 const features = JSON.stringify([{feature:'Games', support:true}, {feature:'Router', support:false}]);
-const plan = {id:1, name:'Starter', tags:[], show:true, sell:true, renew:true, transfer_enable:100, prices:{monthly:5}, content:features, group:{id:1, name:'Basic'}, group_id:1};
+const plan = {id:1, name:'Starter', tags:['Popular'], show:true, sell:true, renew:true, transfer_enable:100, prices:{monthly:5}, content:features, group:{id:1, name:'Basic'}, group_id:1};
 const saved = [], pictures = [];
+// How long the server takes to save.
+let delay = 0;
 
 (async () => {
-    await admin((path, request, url) => {
+    await admin(async (path, request, url) => {
         if (path.endsWith('/knowledge/fetch')) return url.searchParams.get('id') ? articles.find(item => item.id === Number(url.searchParams.get('id'))) : articles;
         if (path.endsWith('/plan/fetch')) return [plan];
         if (path.endsWith('/group/fetch')) return [plan.group];
@@ -26,6 +28,7 @@ const saved = [], pictures = [];
         if (path.endsWith('/knowledge/save') || path.endsWith('/plan/save')) {
             const item = request.postDataJSON();
             saved.push(item);
+            await new Promise(resolve => setTimeout(resolve, delay));
             if (item.id) return true;
             articles.push({...item, id:articles.length + 1, updated_at:1766600000});
             return articles.length;
@@ -119,10 +122,11 @@ const saved = [], pictures = [];
         await page.getByRole('combobox', {name:'分类'}).fill('Start');
         await editor.click();
         await page.keyboard.type('One');
-        await page.keyboard.press('Control+s');
+        for (let hasty = 0; hasty < 4; hasty++) await page.keyboard.press('Control+s');
         // The same page goes on with the new article.
         await page.waitForURL(/knowledge\/edit\/7$/);
-        assert.deepEqual(saved.at(-1), {id:null, title:'Another', category:'Start', body:'One\n', language:'zh-CN', all_languages:true, show:false});
+        await page.waitForTimeout(300);
+        assert.deepEqual(saved.filter(item => item.title === 'Another' && !item.id), [{id:null, title:'Another', category:'Start', body:'One\n', language:'zh-CN', all_languages:true, show:false}]);
         await page.keyboard.type(' two');
         await bar.getByText('未保存').waitFor();
         const questions = [];
@@ -135,7 +139,107 @@ const saved = [], pictures = [];
         await page.locator('tbody tr').filter({hasText:'Another'}).waitFor();
         console.log('PASS a page of its own, which asks before a change gets lost');
 
+        // The code of a block counts as soon as it is typed.
+        await open(1);
+        await editor.getByRole('button', {name:'编辑代码'}).first().click();
+        await editor.locator('textarea').fill('<p>New code</p>');
+        await bar.getByText('未保存').waitFor();
+        await editor.locator('textarea').press('End');
+        await page.keyboard.type('!');
+        assert.match((await save()).body, /^<p>New code<\/p>!/);
+        await open(1);
+        await editor.getByRole('button', {name:'编辑代码'}).first().click();
+        await editor.locator('textarea').fill('Typed');
+        await editor.locator('textarea').fill('');
+        await editor.getByRole('button', {name:'取消'}).click();
+        assert.equal((await save()).body.trimEnd(), articles[1].body);
+
+        // The sign-in expires, or someone types another address.
+        await open(0);
+        await page.getByRole('textbox', {name:'标题'}).fill('Unsaved title');
+        await page.evaluate(() => { location.hash = '#/config/notice'; });
+        await page.getByRole('heading', {name:'公告管理'}).waitFor();
+        articles[0].body = 'By a colleague';
+        await page.evaluate(() => { location.hash = '#/config/knowledge/edit/1'; });
+        await bar.getByText('未保存').waitFor();
+        await editor.getByText('By a colleague').waitFor();
+        assert.equal(await page.getByRole('textbox', {name:'标题'}).inputValue(), 'Unsaved title');
+        page.once('dialog', dialog => dialog.accept());
+        await back();
+        await open(0);
+        assert.equal(await page.getByRole('textbox', {name:'标题'}).inputValue(), 'Old');
+        await back();
+
+        // The answer to the first save comes after the page was left.
+        delay = 700;
+        await page.getByRole('button', {name:/新增|添加/}).first().click();
+        await page.getByRole('textbox', {name:'标题'}).fill('Late');
+        await page.getByRole('combobox', {name:'分类'}).fill('Start');
+        await editor.click();
+        await page.keyboard.type('Late');
+        await bar.getByRole('button', {name:'保存'}).click();
+        page.once('dialog', dialog => dialog.accept());
+        await back();
+        await page.getByRole('button', {name:/新增|添加/}).first().click();
+        await page.getByRole('textbox', {name:'标题'}).fill('Next');
+        await page.waitForTimeout(1000);
+        assert.deepEqual([page.url().split('#')[1], await page.getByRole('textbox', {name:'标题'}).inputValue()], ['/config/knowledge/edit/new', 'Next']);
+        // The sign-in expires right after another save. The article exists by then, so it does not come back as a new one.
+        await page.getByRole('combobox', {name:'分类'}).fill('Start');
+        await editor.click();
+        await page.keyboard.type('Next');
+        await page.keyboard.press('Control+s');
+        await page.waitForTimeout(100);
+        await page.evaluate(() => { location.hash = '#/config/knowledge'; });
+        await page.waitForTimeout(1000);
+        await page.getByRole('button', {name:/新增|添加/}).first().click();
+        await editor.waitFor();
+        assert.equal(await page.getByRole('textbox', {name:'标题'}).inputValue(), '');
+        await back();
+        await page.locator('tbody tr').filter({hasText:'Next'}).waitFor();
+        delay = 0;
+
+        // The list looks as before on the way back.
+        for (let id = articles.length + 1; id < 26; id++) articles.push({...articles[3], id, title:'Copy ' + id});
+        await page.reload();
+        await page.getByPlaceholder('搜索知识').fill('Copy');
+        await page.getByRole('button', {name:'下一页'}).click();
+        const titles = () => page.locator('tbody tr').allInnerTexts();
+        const before = await titles();
+        assert.ok(before.length > 1 && before.length < 10);
+        await open(1);
+        await page.getByRole('textbox', {name:'标题'}).press('End');
+        await page.keyboard.type(' ');
+        await save();
+        await page.locator('tbody tr').nth(before.length - 1).waitFor();
+        await page.waitForTimeout(200);
+        assert.deepEqual(await titles(), before);
+        console.log('PASS open code, an expired sign-in, a late answer and the way back to the list');
+
         await page.getByRole('link', {name:'套餐管理', exact:true}).click();
+        await open(0);
+        // Enter in a field used to remove the first tag.
+        await page.locator('input[name=name]').press('Enter');
+        delay = 500;
+        await page.locator('input[name=name]').fill('Starter 2');
+        await page.keyboard.press('Control+s');
+        await page.waitForTimeout(150);
+        await page.keyboard.type(' plus');
+        await page.waitForTimeout(700);
+        delay = 0;
+        // What was typed while the plan was being saved is still there, and not saved.
+        assert.deepEqual([saved.at(-1).name, saved.at(-1).tags, await page.locator('input[name=name]').inputValue()], ['Starter 2', ['Popular'], 'Starter 2 plus']);
+        await bar.getByText('未保存').waitFor();
+        const monthly = page.locator('input[name="prices.monthly"]');
+        await monthly.fill('7');
+        await page.evaluate(() => { location.hash = '#/config/notice'; });
+        await page.getByRole('heading', {name:'公告管理'}).waitFor();
+        await page.evaluate(() => { location.hash = '#/finance/plan/edit/1'; });
+        await bar.getByText('未保存').waitFor();
+        assert.equal(await monthly.inputValue(), '7');
+        const sent = await save();
+        assert.deepEqual([sent.name, sent.prices], ['Starter 2 plus', {monthly:'7'}]);
+        console.log('PASS a plan that is changed while it is saved');
         await open(0);
         await page.getByRole('textbox', {name:'套餐内容'}).nth(1).fill('Routers');
         await page.getByRole('button', {name:'添加一项'}).click();

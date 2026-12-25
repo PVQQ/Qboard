@@ -73,7 +73,7 @@ class KnowledgeController extends Controller
     /** Shows the articles of one language to everyone and hides their copies in other languages. */
     public function merge(Request $request)
     {
-        $language = $request->validate(['language' => ['required', Rule::exists(Knowledge::class, 'language')->where('show', true)]])['language'];
+        $language = $request->validate(['language' => ['required', 'string', Rule::exists(Knowledge::class, 'language')->where('show', true)]])['language'];
         Knowledge::query()->where('all_languages', false)->where('language', '!=', $language)->toBase()->update(['show' => false]);
         Knowledge::query()->where('language', $language)->toBase()->update(['all_languages' => true]);
 

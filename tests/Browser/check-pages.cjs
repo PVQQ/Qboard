@@ -16,7 +16,7 @@ const guides = {
     Windows:[{id:2, category:'Windows', language:'en-US', title:'Setup', updated_at:now, body:'<h1>Setup</h1>\n<p>Install the unicorn client.</p>'}],
 };
 const chineseGuides = {
-    入门:[{id:3, category:'入门', language:'zh-CN', title:'快速开始', updated_at:now, body:'# 快速开始\n\n先安装客户端。\n\n## 导入\n\n```\nsecret-link\n```'},
+    入门:[{id:3, category:'入门', language:'zh-CN', title:'快速开始', updated_at:now, body:'# 快速开始\n\n先安装客户端。\n\n地址：https://shop.example.test/s/token，请勿分享。\n\n<textarea>https://shop.example.test/s/token</textarea>\n\n## 导入\n\n```\nsecret-link\n```'},
         {id:4, category:'入门', language:'zh-CN', title:'续费', updated_at:now, body:'在订单页续费。'}],
     English:[{id:5, category:'English', language:'en-US', title:'Refunds', updated_at:now, body:'Within 7 days.'}],
 };
@@ -43,20 +43,23 @@ const user = {id:2, uuid:'fixture', email:'buyer@example.test', plan_id:1, expir
 
 let guideRequests = 0;
 
-async function member(test, {info = user, orders = [], signedIn = true, articles = guides} = {}) {
+async function member(test, {info = user, orders = [], signedIn = true, articles = guides, locale = 'en-US'} = {}) {
     const html = execFileSync('php', ['tests/Browser/render-traffic.php'], {encoding:'utf8'});
     const browser = await chromium.launch({executablePath:process.env.CHROME_BIN, headless:true});
     const errors = [], outside = [], sent = [];
+    let delay = 0;
     try {
-        const page = await browser.newPage({locale:'en-US', userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0'});
+        const page = await browser.newPage({locale, userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0'});
         page.setDefaultTimeout(6000);
         page.on('pageerror', error => errors.push(error.message));
         await page.addInitScript(signedIn => {
+            // Most browsers list more than the language they are set to.
+            Object.defineProperty(navigator, 'languages', {get:() => [navigator.language, 'en-US', 'en', 'zh-CN']});
             const save = (key, value) => localStorage.setItem(key, JSON.stringify({value, time:Date.now(), expire:null}));
             if (signedIn) save('VUE_NAIVE_ACCESS_TOKEN', 'fixture');
             save('VUE_NAIVE_LOCALE', 'en-US');
         }, signedIn);
-        await page.route('**/*', route => {
+        await page.route('**/*', async route => {
             const url = new URL(route.request().url()), path = url.pathname;
             if (url.hostname !== 'shop.example.test') {
                 outside.push(url.href);
@@ -65,7 +68,10 @@ async function member(test, {info = user, orders = [], signedIn = true, articles
             if (path === '/') return route.fulfill({contentType:'text/html', body:html});
             if (path.endsWith('/umi-traffic.js')) return route.fulfill({path:'storage/framework/testing/traffic-theme/assets/umi-traffic.js'});
             if (route.request().method() === 'POST') sent.push([path.split('/user/')[1], Object.fromEntries(new URLSearchParams(route.request().postData()))]);
-            if (path.endsWith('/knowledge/fetch')) guideRequests++;
+            if (path.endsWith('/knowledge/fetch')) {
+                guideRequests++;
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
             const id = Number(url.searchParams.get('id'));
             const data = path.endsWith('/plan/fetch') ? (id ? plans.find(item => item.id === id) : plans)
                 : path.endsWith('/knowledge/fetch') ? articles : path.endsWith('/user/info') ? info
@@ -78,7 +84,7 @@ async function member(test, {info = user, orders = [], signedIn = true, articles
             await page.goto('https://shop.example.test/#' + path);
             await page.locator('.qb h1, .qb h2').first().waitFor();
         };
-        await test({page, open, sent, text:() => page.locator('.qb').innerText()});
+        await test({page, open, sent, wait:time => { delay = time; }, text:() => page.locator('.qb').innerText()});
         assert.deepEqual(errors, []);
         assert.deepEqual(outside.filter(url => /iconify|simplesvg|unisvg/.test(url)), []);
     } catch (error) {
@@ -164,7 +170,7 @@ async function member(test, {info = user, orders = [], signedIn = true, articles
         console.log('PASS guides');
     });
 
-    await member(async ({page, open, text}) => {
+    await member(async ({page, open, text, wait}) => {
         const state = async () => [new URL(page.url()).search + new URL(page.url()).hash, await page.evaluate(() => document.documentElement.lang)];
         await open('/plan');
         await page.evaluate(() => { location.hash = '#/knowledge'; });
@@ -173,7 +179,7 @@ async function member(test, {info = user, orders = [], signedIn = true, articles
         await page.locator('.qb-foreign').waitFor();
         assert.deepEqual(await state(), ['?guides=zh-CN#/knowledge', 'zh-CN']);
         assert.match(await text(), /^Guides\s+Written in Simplified Chinese\. Use the translate button/);
-        assert.equal(await page.locator('.qb-head').getAttribute('translate'), 'no');
+        for (const part of ['.qb-head', 'aside', 'header:not(.qb-head)']) assert.equal(await page.locator(part).first().getAttribute('translate'), 'no', part);
         await page.evaluate(translate, {入门:'Getting started', 快速开始:'Quick start', 续费:'Renewal', '先安装客户端。':'Install the client first.', 导入:'Import', 'secret-link':'WRONG', Guides:'WRONG', 'All guides':'WRONG'});
         assert.match(await text(), /^Guides\s+Getting started\s+English\s+Getting started\s+Quick start\s+Renewal/);
         // The search finds the words of the translation and those of the original.
@@ -185,7 +191,10 @@ async function member(test, {info = user, orders = [], signedIn = true, articles
         await search.fill('');
         await page.getByText('Quick start').click();
         await page.getByText('Install the client first.').waitFor();
-        assert.match(await text(), /^All guides\s+Quick start\s+Updated [\s\S]*Install the client first\.\s+Import\s+secret-link\s+Copy/);
+        assert.match(await text(), /^All guides\s+Quick start\s+Updated [\s\S]*Install the client first\.\s+地址：https:\/\/shop\.example\.test\/s\/token，请勿分享。[\s\S]*Import\s+secret-link\s+Copy/);
+        // The address of the subscription does not go to the service that translates.
+        assert.equal(await page.locator('article span[translate=no]').innerText(), 'https://shop.example.test/s/token');
+        assert.equal(await page.locator('article textarea').inputValue(), 'https://shop.example.test/s/token');
         await page.goBack();
         await page.getByText('Renewal').first().waitFor();
         // A guide in the language of the member opens as a page in that language, and the other pages do too.
@@ -203,8 +212,24 @@ async function member(test, {info = user, orders = [], signedIn = true, articles
         await page.goBack();
         await page.locator('.qb-guides').waitFor();
         assert.deepEqual(await state(), ['?guides=zh-CN#/knowledge', 'zh-CN']);
+        // The member leaves before the guides are there. The next page must not load again.
+        await open('/plan');
+        wait(500);
+        await page.evaluate(() => { window.mark = true; location.hash = '#/knowledge'; });
+        await page.locator('.qb-guides, .qb [aria-busy]').first().waitFor({timeout:300}).catch(() => {});
+        await page.evaluate(() => { location.hash = '#/plan'; });
+        await page.waitForTimeout(900);
+        assert.deepEqual([page.url(), await page.evaluate(() => window.mark)], ['https://shop.example.test/#/plan', true]);
         console.log('PASS guides in another language, with a browser that translates');
     }, {articles:chineseGuides});
+
+    await member(async ({page, open, text}) => {
+        // This browser offers no translation from Chinese, but it can translate the menu.
+        await open('/knowledge');
+        assert.match(await text(), /^Guides\s+入门/);
+        assert.deepEqual([page.url(), await page.evaluate(() => document.documentElement.lang)], ['https://shop.example.test/#/knowledge', 'en-US']);
+        console.log('PASS guides in the language of the browser');
+    }, {articles:chineseGuides, locale:'zh-CN'});
 
     await member(async ({page}) => {
         await page.goto('https://shop.example.test/#/register');
