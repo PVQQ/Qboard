@@ -1,4 +1,5 @@
 /node_modules
+/resources/editor/node_modules
 /config/v2board.php
 /config/googleCloudStorageKey.json
 /public/hot
@@ -34,4 +35,4 @@ compose.split.yaml
 .scribe
 /public/assets/admin-display/
 
-/storage/framework/testing/traffic-theme/
+/storage/framework/testing/

@@ -62,10 +62,8 @@ class PlanController extends Controller
                 return $this->fail([500, '保存失败']);
             }
         }
-        if (!Plan::create($params)) {
-            return $this->fail([500, '创建失败']);
-        }
-        return $this->success(true);
+        // The editor goes on with the new plan.
+        return $this->success(Plan::create($params)->id);
     }
 
     public function drop(Request $request)

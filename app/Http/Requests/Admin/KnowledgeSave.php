@@ -15,7 +15,8 @@ class KnowledgeSave extends FormRequest
     {
         return [
             'category' => 'required',
-            'language' => 'required',
+            'language' => 'required|string|max:5',
+            'all_languages' => 'boolean',
             'title' => 'required',
             'body' => 'required',
             'show' => 'nullable|boolean'

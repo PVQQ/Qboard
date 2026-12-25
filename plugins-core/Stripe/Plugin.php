@@ -3,20 +3,29 @@
 namespace Plugin\Stripe;
 
 use App\Contracts\PaymentInterface;
+use App\Contracts\SettlesCheckout;
 use App\Exceptions\ApiException;
 use App\Models\Order;
+use App\Models\Payment;
+use App\Services\CheckoutSettlement;
 use App\Services\Plugin\AbstractPlugin;
+use App\Services\Plugin\HookManager;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Stripe\Checkout\Session;
 use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\ExceptionInterface;
+use Stripe\HttpClient\CurlClient;
 use Stripe\StripeClient;
+use Stripe\StripeObject;
 use Stripe\Webhook;
 
 require_once __DIR__ . '/Amount.php';
 require_once __DIR__ . '/Notification.php';
 
-class Plugin extends AbstractPlugin implements PaymentInterface
+class Plugin extends AbstractPlugin implements PaymentInterface, SettlesCheckout
 {
     public function boot(): void
     {
@@ -80,6 +89,8 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         if (!preg_match($live ? '/^[sr]k_live_.+/' : '/^[sr]k_test_.+/', $key)) {
             throw new ApiException('Stripe API 密钥与当前环境不匹配');
         }
+        // Buyers and queue workers wait for these calls. The library allows 80 seconds.
+        CurlClient::instance()->setConnectTimeout(5)->setTimeout(15);
         // Octane workers can serve different Stripe accounts on the same process.
         return new StripeClient($key);
     }
@@ -132,7 +143,7 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         ];
 
         // Reserve an attempt under the row lock, then release it before the HTTP call.
-        [$attempt, $email] = DB::transaction(function () use ($order, $paymentId, $live, $params) {
+        $reserve = fn () => DB::transaction(function () use ($order, $paymentId, $live, $params) {
             $row = Order::where('trade_no', $order['trade_no'])->lockForUpdate()->firstOrFail();
             if ((int) $row->status !== Order::STATUS_PENDING || $row->awaitingPaymentResult()
                 || (int) $row->payment_id !== $paymentId || (int) $row->user_id !== (int) $order['user_id']
@@ -148,6 +159,9 @@ class Plugin extends AbstractPlugin implements PaymentInterface
                 if ((int) $row->created_at <= time() - 7200) {
                     throw new ApiException('订单已过期，请重新下单');
                 }
+                if ($row->checkoutOpen()) {
+                    return null;
+                }
                 $attempt = [
                     'id' => (string) Str::uuid(),
                     'state' => 'open',
@@ -162,6 +176,16 @@ class Plugin extends AbstractPlugin implements PaymentInterface
             }
             return [$attempt, $email];
         });
+        $reserved = $reserve();
+        if (!$reserved) {
+            // The buyer still has an earlier page with other details. Only one may take money.
+            $row = Order::where('trade_no', $order['trade_no'])->firstOrFail();
+            $reserved = CheckoutSettlement::run($row) === CheckoutSettlement::CLEAR ? $reserve() : null;
+        }
+        if (!$reserved) {
+            throw new ApiException('结账状态已更新，请刷新订单');
+        }
+        [$attempt, $email] = $reserved;
         $params['customer_email'] = $email;
         $params['expires_at'] = $attempt['expires_at'];
         $params['metadata'] = [
@@ -174,8 +198,8 @@ class Plugin extends AbstractPlugin implements PaymentInterface
 
         try {
             $session = $client->checkout->sessions->create($params, ['idempotency_key' => $attempt['id']]);
-        } catch (ApiErrorException $e) {
-            Log::warning('Stripe Checkout creation failed', ['status' => $e->getHttpStatus()]);
+        } catch (ExceptionInterface $e) {
+            Log::warning('Stripe Checkout creation failed', $this->reason($e));
             throw new ApiException('Stripe 暂时无法创建付款页面，请稍后重试');
         }
         if ($session->livemode !== $live || !$session->url || !$session->id) {
@@ -219,36 +243,120 @@ class Plugin extends AbstractPlugin implements PaymentInterface
             return ['acknowledged' => true];
         }
         $session = $event->data->object ?? null;
-        if (!$session instanceof \Stripe\Checkout\Session || ($session->mode ?? null) !== 'payment'
-            || ($session->livemode ?? null) !== $live || !is_string($session->id ?? null) || $session->id === '') {
+        if (!$session instanceof Session || !is_string($session->id ?? null) || $session->id === '') {
             return false;
         }
         $metadata = $session->metadata ?? null;
-        if (empty($metadata->trade_no)) {
-            // Version 1.0.27 put the order reference only on the PaymentIntent.
-            if (!is_string($session->payment_intent ?? null) || !$session->payment_intent) {
-                return false;
+        // One Stripe account can serve several sites, and an endpoint that keeps failing gets disabled.
+        $references = array_filter([$session->client_reference_id ?? null, $metadata->trade_no ?? null], is_string(...));
+        $order = Order::whereIn('trade_no', $references)->first();
+        if (!$order) {
+            if (isset($metadata->attempt) && ($session->payment_status ?? null) === 'paid') {
+                Log::warning('Stripe payment has no order on this site', ['session' => $session->id]);
             }
-            try {
-                $intent = $this->client($live)->paymentIntents->retrieve($session->payment_intent);
-            } catch (ApiErrorException $e) {
-                Log::warning('Stripe PaymentIntent unavailable', ['status' => $e->getHttpStatus()]);
-                return false;
-            }
-            $metadata = $intent->metadata;
+            return ['acknowledged' => true];
+        }
+        if (($session->mode ?? null) !== 'payment' || ($session->livemode ?? null) !== $live) {
+            return false;
+        }
+        try {
+            $metadata = $this->metadata($session, $live);
+        } catch (ExceptionInterface $e) {
+            Log::warning('Stripe PaymentIntent unavailable', $this->reason($e));
+            return false;
+        }
+        // Every endpoint on the account gets this event, so another Stripe channel may have sold the order.
+        $channel = (int) ($metadata->payment_id ?? $order->payment_id);
+        $seller = Payment::find($channel);
+        if ($seller?->payment !== 'Stripe'
+            || ($seller->config['mode'] ?? 'live') !== $this->getConfig('mode', 'live')) {
+            $channel = (int) $this->getConfig('id');
         }
         $trade = $metadata->trade_no ?? null;
         if (!is_string($trade) || $trade === '' || ($session->client_reference_id ?? null) !== $trade) {
             return false;
         }
+        return ['trade_no' => $trade] + $this->outcome($event->type, $session, $metadata, $trade, $channel);
+    }
+
+    /** Version 1.0.27 put the order reference only on the PaymentIntent. */
+    private function metadata(Session $session, bool $live): ?StripeObject
+    {
+        if (!empty($session->metadata->trade_no) || empty($session->payment_intent)) {
+            return $session->metadata ?? null;
+        }
+        return $this->client($live)->paymentIntents->retrieve($session->payment_intent)->metadata;
+    }
+
+    private function reason(ExceptionInterface $e): array
+    {
+        return ['status' => $e instanceof ApiErrorException ? $e->getHttpStatus() : null, 'error' => $e::class];
+    }
+
+    public function settle(Order $order): ?array
+    {
+        $attempt = $order->payment_attempt;
+        try {
+            // Orders from version 1.0.27 did not record the mode.
+            $live = $attempt['live'] ?? $this->live();
+            $client = $this->client($live);
+            $session = $client->checkout->sessions->retrieve($attempt['session']);
+            if (($session->status ?? null) === 'open') {
+                $session = $client->checkout->sessions->expire($session->id);
+            }
+            if (($session->status ?? null) === 'expired') {
+                $event = 'checkout.session.expired';
+            } elseif (($session->status ?? null) !== 'complete') {
+                return null;
+            } elseif ($session->payment_status === 'paid') {
+                $event = 'checkout.session.async_payment_succeeded';
+            } else {
+                // A finished page without money is either still being collected or has been declined.
+                $intent = $client->paymentIntents->retrieve($session->payment_intent);
+                $event = in_array($intent->status, ['requires_payment_method', 'canceled'], true)
+                    ? 'checkout.session.async_payment_failed' : 'checkout.session.completed';
+            }
+            $metadata = $this->metadata($session, $live);
+        } catch (ExceptionInterface $e) {
+            Log::warning('Stripe Checkout lookup failed', ['order_id' => $order->id] + $this->reason($e));
+            return null;
+        }
+        return $metadata ? $this->outcome($event, $session, $metadata, $order->trade_no, (int) $order->payment_id)
+            : null;
+    }
+
+    private function outcome(
+        string $event,
+        Session $session,
+        StripeObject $metadata,
+        string $trade,
+        int $channel,
+    ): array {
         $notification = new Notification(
-            $event->type, $session, $metadata, (int) $this->getConfig('id'),
+            $event, $session, $metadata, $channel,
             strtolower(trim((string) $this->getConfig('currency', 'USD')))
         );
         return [
-            'trade_no' => $trade,
             'callback_no' => $session->id,
             'confirm' => $notification->confirm(...),
+            'review' => fn () => $this->reportUnapplied($notification, $session, $trade),
         ];
+    }
+
+    private function reportUnapplied(Notification $notification, Session $session, string $trade): void
+    {
+        $order = Order::where('trade_no', $trade)->first();
+        // Stripe repeats a failed notice for days. Report each payment once.
+        if (!$order || !$notification->unapplied($order)
+            || !Cache::add('stripe_unapplied:' . $session->id, 1, now()->addWeek())) {
+            return;
+        }
+        $amount = Amount::format((int) $session->amount_total, (string) $session->currency);
+        Log::error('Stripe payment was not applied to its order', [
+            'order_id' => $order->id, 'session' => $session->id, 'amount' => $amount,
+        ]);
+        HookManager::call('payment.notify.unapplied', [
+            'order' => $order, 'channel' => 'Stripe', 'amount' => $amount, 'reference' => $session->id,
+        ]);
     }
 }

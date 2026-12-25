@@ -4,12 +4,14 @@ namespace App\Services;
 
 use App\Exceptions\ApiException;
 use App\Jobs\OrderHandleJob;
+use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\Plan;
 use App\Models\TrafficResetLog;
 use App\Models\User;
 use App\Services\Plugin\HookManager;
 use App\Utils\Helper;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Carbon\Carbon;
@@ -26,6 +28,7 @@ class OrderService
         Plan::PERIOD_THREE_YEARLY => 36
     ];
     private bool $paymentApplied = false;
+    private bool $paymentRejected = false;
     public $order;
     public $user;
 
@@ -81,24 +84,8 @@ class OrderService
                 throw new ApiException(__('You have an unpaid or pending order, please try again later or cancel it'));
             }
 
-            $newPeriod = PlanService::getPeriodKey($period);
-
-            $order = new Order([
-                'user_id' => $user->id,
-                'plan_id' => $plan->id,
-                'period' => $newPeriod,
-                'trade_no' => Helper::generateOrderNo(),
-                'total_amount' => (int) (optional($plan->prices)[$newPeriod] * 100),
-            ]);
-
-            $orderService = new self($order);
-
-            if ($couponCode) {
-                $orderService->applyCoupon($couponCode);
-            }
-
-            $orderService->setVipDiscount($user);
-            $orderService->setOrderType($user);
+            [$orderService] = self::draft($user, $plan, $period, $couponCode);
+            $order = $orderService->order;
 
             if ($user->balance && $order->total_amount > 0) {
                 $orderService->handleUserBalance($user, $userService);
@@ -116,6 +103,74 @@ class OrderService
 
             return $order;
         });
+    }
+
+    /**
+     * The order with all discounts, but without the balance of the member.
+     *
+     * @return array{OrderService, int, int} the service with the order, the price of the plan and the discount of the coupon
+     */
+    private static function draft(User $user, Plan $plan, string $period, ?string $couponCode): array
+    {
+        $newPeriod = PlanService::getPeriodKey($period);
+        // Without rounding, 19.99 * 100 becomes 1998.
+        $price = (int) round(optional($plan->prices)[$newPeriod] * 100);
+        $order = new Order([
+            'user_id' => $user->id,
+            'plan_id' => $plan->id,
+            'period' => $newPeriod,
+            'trade_no' => Helper::generateOrderNo(),
+            'total_amount' => $price,
+        ]);
+        $orderService = new self($order);
+
+        if ($couponCode) {
+            $orderService->applyCoupon($couponCode);
+        }
+        $coupon = (int) $order->discount_amount;
+
+        $orderService->setVipDiscount($user);
+        // A percentage can leave half a cent in both numbers. Rounded one by one, they no longer add up to the price.
+        if ($order->discount_amount !== null) {
+            $order->discount_amount = min($price, (int) round($order->discount_amount));
+            $order->total_amount = $price - $order->discount_amount;
+        }
+        $orderService->setOrderType($user);
+
+        return [$orderService, $price, $coupon];
+    }
+
+    /**
+     * What an order would cost now, in cents. Nothing is saved.
+     *
+     * @return array{price: int, coupon: int, coupon_name: ?string, member: int, credit: int, balance: int, total: int}
+     */
+    public static function quote(User $user, Plan $plan, string $period, ?string $couponCode = null): array
+    {
+        (new PlanService($plan))->validatePurchase($user, $period);
+
+        // The same steps as for a real order. One of them counts the use of the coupon, so take it back.
+        DB::beginTransaction();
+        try {
+            [$service, $price, $coupon] = self::draft($user, $plan, $period, $couponCode);
+        } finally {
+            DB::rollBack();
+        }
+        $order = $service->order;
+        $due = (int) $order->total_amount;
+        // An unpaid order has to be cancelled first, and that returns the balance it holds.
+        $held = Order::where('user_id', $user->id)->where('status', Order::STATUS_PENDING)->sum('balance_amount');
+        $balance = $due > 0 ? min($user->balance + $held, $due) : 0;
+
+        return [
+            'price' => $price,
+            'coupon' => $coupon,
+            'coupon_name' => $order->coupon_id ? Coupon::find($order->coupon_id)?->name : null,
+            'member' => (int) $order->discount_amount - $coupon,
+            'credit' => $price - (int) $order->discount_amount - $due,
+            'balance' => $balance,
+            'total' => $due - $balance,
+        ];
     }
 
     public function open(): void
@@ -333,14 +388,20 @@ class OrderService
         return $this->paymentApplied;
     }
 
+    /** The payment itself was refused, as opposed to an error while saving it. */
+    public function paymentRejected(): bool
+    {
+        return $this->paymentRejected;
+    }
+
     /**
-     * The optional gateway check runs on the locked order. A false result
+     * The optional check runs on the locked order. A false result
      * acknowledges a non-paying event. Invalid events must throw.
      * @param (\Closure(Order): bool)|null $confirm
      */
     public function paid(string $callbackNo, ?\Closure $confirm = null): bool
     {
-        $this->paymentApplied = false;
+        $this->paymentApplied = $this->paymentRejected = false;
         try {
             [$order, $shouldDispatch] = DB::transaction(function () use ($callbackNo, $confirm) {
                 $order = $this->lockCurrentOrder();
@@ -374,6 +435,7 @@ class OrderService
                 $this->paymentApplied = true;
             }
         } catch (\DomainException $e) {
+            $this->paymentRejected = true;
             Log::warning('Order payment rejected', ['order_id' => $this->order->id, 'reason' => $e->getMessage()]);
             return false;
         } catch (\Exception $e) {
@@ -383,12 +445,25 @@ class OrderService
         return true;
     }
 
-    public function cancel(bool $automatic = false): bool
+    /**
+     * @param bool $override Let an administrator cancel a delayed order after the gateway gave no answer.
+     */
+    public function cancel(bool $automatic = false, bool $override = false): bool
     {
+        if ($automatic && !$this->dueForTimeout()) {
+            return false;
+        }
+        // The buyer must not be able to pay for an order that no longer exists.
+        $settled = CheckoutSettlement::run($this->order);
+        $override = $override && $settled === CheckoutSettlement::UNKNOWN;
+        if ($settled !== CheckoutSettlement::CLEAR && !$override) {
+            return false;
+        }
+
         try {
-            $cancelledOrder = DB::transaction(function () use ($automatic) {
+            $cancelledOrder = DB::transaction(function () use ($automatic, $override) {
                 $order = $this->lockCurrentOrderWhenStatus(Order::STATUS_PENDING);
-                if (!$order || $order->awaitingPaymentResult()
+                if (!$order || $order->checkoutOpen() || (!$override && $order->awaitingPaymentResult())
                     || ($automatic && ($order->payment_attempt['expires_at'] ?? 0) > time())) {
                     return null;
                 }
@@ -420,6 +495,21 @@ class OrderService
             Log::error($e);
             return false;
         }
+    }
+
+    private function dueForTimeout(): bool
+    {
+        $order = $this->order->fresh();
+        if (!$order) {
+            return false;
+        }
+        $waiting = $order->awaitingPaymentResult();
+        if (!$waiting && ($order->payment_attempt['expires_at'] ?? 0) > time()) {
+            return false;
+        }
+        // This runs every minute. The gateway normally reports results itself, so ask it less often.
+        return !isset($order->payment_attempt['session'])
+            || Cache::add('payment_check:' . $order->id, 1, $waiting ? 3600 : 300);
     }
 
     private function setSpeedLimit($speedLimit)

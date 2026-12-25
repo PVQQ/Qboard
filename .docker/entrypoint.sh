@@ -128,8 +128,9 @@ redis_reachable() {
     esac
 }
 
-if [ ! -s /www/.env ] || ! grep -qE '^INSTALLED=(1|true)$' /www/.env || echo " $* " | grep -q ' xboard:install '; then
-    echo "[entrypoint] Skipping xboard:update (not yet installed or running xboard:install)."
+if [ ! -s /www/.env ] || ! grep -qE '^INSTALLED=(1|true)$' /www/.env || echo " $* " | grep -qiE ' (xboard:install|migratefromv2b|migrate) '; then
+    # A freshly imported V2board database only passes the update preflight once it is migrated.
+    echo "[entrypoint] Skipping xboard:update (not yet installed, or running an install or migration command)."
 else
     if redis_reachable; then
         echo "[entrypoint] Running xboard:update (redis reachable, real drivers)..."

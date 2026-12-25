@@ -68,7 +68,8 @@ return [
     */
 
     'timezone' => 'Asia/Shanghai',
-    'traffic_timezone' => env('TRAFFIC_TIMEZONE', env('APP_TIMEZONE', env('TZ', date_default_timezone_get()))),
+    // Existing daily totals start at midnight in the zone above, so change this only on purpose.
+    'traffic_timezone' => env('TRAFFIC_TIMEZONE') ?: 'Asia/Shanghai',
 
     /*
     |--------------------------------------------------------------------------

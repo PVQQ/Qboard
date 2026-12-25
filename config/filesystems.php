@@ -55,6 +55,12 @@ return [
             'visibility' => 'public',
         ],
 
+        // Pictures of articles. Docker keeps this directory in a volume.
+        'media' => [
+            'driver' => 'local',
+            'root' => base_path('.docker/.data/media'),
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),

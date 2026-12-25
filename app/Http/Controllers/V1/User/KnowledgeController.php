@@ -44,16 +44,15 @@ class KnowledgeController extends Controller
             return $this->fail([500, __('Article does not exist')]);
         }
 
-        $knowledge = $knowledge->toArray();
-        $knowledge = $this->processKnowledgeContent($knowledge, $request->user());
+        $knowledge = $this->processKnowledgeContent($knowledge->toArray(), $request->user());
 
         return $this->success(KnowledgeResource::make($knowledge));
     }
 
     private function fetchList(Request $request)
     {
-        $builder = $this->buildKnowledgeQuery(['id', 'category', 'title', 'updated_at', 'body'])
-            ->where('language', $request->input('language'))
+        $builder = $this->buildKnowledgeQuery(['id', 'category', 'title', 'updated_at', 'body', 'language'])
+            ->where(fn ($query) => $query->where('all_languages', true)->orWhere('language', $this->availableLanguage((string) $request->input('language'))))
             ->orderBy('sort', 'ASC');
 
         $keyword = $request->input('keyword');
@@ -66,13 +65,21 @@ class KnowledgeController extends Controller
 
         $knowledges = $builder->get()
             ->map(function ($knowledge) use ($request) {
-                $knowledge = $knowledge->toArray();
-                $knowledge = $this->processKnowledgeContent($knowledge, $request->user());
+                $knowledge = $this->processKnowledgeContent($knowledge->toArray(), $request->user());
                 return KnowledgeResource::make($knowledge);
             })
             ->groupBy('category');
 
         return $this->success($knowledges);
+    }
+
+    /** Some sites write one article for each language. Show those of another language rather than an empty page. */
+    private function availableLanguage(string $wanted): string
+    {
+        $available = $this->buildKnowledgeQuery(['language'])->where('all_languages', false)->distinct()->pluck('language');
+        $others = str_starts_with($wanted, 'zh') ? ['zh-CN', 'zh-TW', 'en-US'] : ['en-US', 'zh-CN'];
+
+        return collect([$wanted, ...$others])->intersect($available)->first() ?? $available->first() ?? $wanted;
     }
 
     private function buildKnowledgeQuery(array $select = ['*'])
