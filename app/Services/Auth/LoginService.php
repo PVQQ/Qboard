@@ -3,10 +3,12 @@
 namespace App\Services\Auth;
 
 use App\Models\User;
+use App\Services\AuthService;
 use App\Services\Plugin\HookManager;
 use App\Utils\CacheKey;
 use App\Utils\Helper;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 
 class LoginService
 {
@@ -22,9 +24,11 @@ class LoginService
         $email = User::normalizeEmail($email);
 
         // 检查密码错误限制
+        $limitKey = CacheKey::get('PASSWORD_ERROR_LIMIT', $email);
         if ((int) admin_setting('password_limit_enable', true)) {
-            $passwordErrorCount = (int) Cache::get(CacheKey::get('PASSWORD_ERROR_LIMIT', $email), 0);
-            if ($passwordErrorCount >= (int) admin_setting('password_limit_count', 5)) {
+            // Count the attempt before checking it. Otherwise guesses sent at the same moment all pass.
+            $attempts = RateLimiter::hit($limitKey, 60 * (int) admin_setting('password_limit_expire', 60));
+            if ($attempts > (int) admin_setting('password_limit_count', 5)) {
                 return [
                     false,
                     [
@@ -44,34 +48,46 @@ class LoginService
         }
 
         // 验证密码
-        if (
-            !Helper::multiPasswordVerify(
-                $user->password_algo,
-                $user->password_salt,
-                $password,
-                $user->password
-            )
-        ) {
-            // 增加密码错误计数
-            if ((int) admin_setting('password_limit_enable', true)) {
-                $passwordErrorCount = (int) Cache::get(CacheKey::get('PASSWORD_ERROR_LIMIT', $email), 0);
-                Cache::put(
-                    CacheKey::get('PASSWORD_ERROR_LIMIT', $email),
-                    (int) $passwordErrorCount + 1,
-                    60 * (int) admin_setting('password_limit_expire', 60)
-                );
-            }
+        $fits = static fn (User $user): bool => (bool) Helper::multiPasswordVerify(
+            $user->password_algo,
+            $user->password_salt,
+            $password,
+            $user->password
+        );
+        if (!$fits($user)) {
             return [false, [400, __('Incorrect email or password')]];
         }
+        RateLimiter::clear($limitKey);
 
         // 检查账户状态
         if ($user->banned) {
             return [false, [400, __('Your account has been suspended')]];
         }
 
-        // 更新最后登录时间
-        $user->last_login_at = time();
-        $user->save();
+        // A reset can change the password after the check above. Then the new one stays, and the old one signs nobody in.
+        $checked = $user->password;
+        // Accounts imported from V2board can still have a fast hash such as MD5.
+        $upgraded = $user->password_algo ? password_hash($password, PASSWORD_DEFAULT) : null;
+        $user = DB::transaction(function () use ($user, $checked, $upgraded, $fits) {
+            $user = User::lockForUpdate()->find($user->id);
+            // Another device can also have replaced the old hash of the same password.
+            if (!$user || ($user->password !== $checked && !$fits($user))) {
+                return null;
+            }
+            if ($upgraded && $user->password_algo) {
+                $user->password = $upgraded;
+                $user->password_algo = null;
+                $user->password_salt = null;
+            }
+            // 更新最后登录时间
+            $user->last_login_at = time();
+            $user->save();
+
+            return $user;
+        });
+        if (!$user) {
+            return [false, [400, __('Incorrect email or password')]];
+        }
 
         HookManager::call('user.login.after', $user);
         return [true, $user];
@@ -89,17 +105,12 @@ class LoginService
     {
         $email = User::normalizeEmail($email);
 
-        // 检查重置请求限制
-        $forgetRequestLimitKey = CacheKey::get('FORGET_REQUEST_LIMIT', $email);
-        $forgetRequestLimit = (int) Cache::get($forgetRequestLimitKey);
-        if ($forgetRequestLimit >= 3) {
+        // 验证邮箱验证码
+        $emailCodes = app(EmailCodeService::class);
+        if ($emailCodes->tooManyFailures($email)) {
             return [false, [429, __('Reset failed, Please try again later')]];
         }
-
-        // 验证邮箱验证码
-        $cachedEmailCode = Cache::get(CacheKey::get('EMAIL_VERIFY_CODE', $email));
-        if ($cachedEmailCode === null || !hash_equals((string) $cachedEmailCode, $emailCode)) {
-            Cache::put($forgetRequestLimitKey, $forgetRequestLimit ? $forgetRequestLimit + 1 : 1, 300);
+        if (!$emailCodes->check($email, $emailCode)) {
             return [false, [400, __('Incorrect email verification code')]];
         }
 
@@ -118,10 +129,13 @@ class LoginService
             return [false, [500, __('Reset failed')]];
         }
 
+        // Whoever knew the old password must not stay signed in.
+        (new AuthService($user))->removeAllSessions();
+
         HookManager::call('user.password.reset.after', $user);
 
         // 清除邮箱验证码
-        Cache::forget(CacheKey::get('EMAIL_VERIFY_CODE', $email));
+        $emailCodes->forget($email);
 
         return [true, true];
     }
@@ -140,10 +154,7 @@ class LoginService
             return null;
         }
 
-        $code = Helper::guid();
-        $key = CacheKey::get('TEMP_TOKEN', $code);
-
-        Cache::put($key, $user->id, 60);
+        $code = (new AuthService($user))->createLoginCode(60);
 
         $redirect = $redirect ?: 'dashboard';
         $loginRedirect = '/#/login?verify=' . $code . '&redirect=' . rawurlencode($redirect);

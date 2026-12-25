@@ -393,8 +393,13 @@ class Plugin extends AbstractPlugin
 
   public function handleTicketReply(object $msg, array $matches): void
   {
-    $user = $this->getBoundUser($msg);
+    // Anyone can write a message that looks like a ticket notice and then reply to it.
+    $user = User::where('telegram_id', $msg->chat_id)
+      ->where('banned', 0)
+      ->where(fn($query) => $query->where('is_admin', 1)->orWhere('is_staff', 1))
+      ->first();
     if (!$user) {
+      $this->sendMessage($msg, '仅管理员和客服可以回复工单');
       return;
     }
 

@@ -16,12 +16,14 @@ class EnsureTransactionState
      */
     public function handle(Request $request, Closure $next): Response
     {
+        $level = DB::transactionLevel();
+
         try {
             return $next($request);
         } finally {
             // Rollback any stale transactions to ensure a clean state for the next request.
             // This is crucial for long-running processes like Octane.
-            while (DB::transactionLevel() > 0) {
+            while (DB::transactionLevel() > $level) {
                 DB::rollBack();
             }
         }

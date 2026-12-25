@@ -157,6 +157,15 @@ class UserController extends Controller
         });
     }
 
+    // A blank search box still sends a filter, and that one matches everybody.
+    private function hasEffectiveFilter(Request $request): bool
+    {
+        $filters = $request->input('filter');
+
+        return is_array($filters) && $filters !== []
+            && collect($filters)->every(fn ($filter) => filled($filter['value'] ?? null));
+    }
+
     // Resolve bulk operation scope and normalize user_ids.
     private function resolveScope(Request $request): array
     {
@@ -275,6 +284,7 @@ class UserController extends Controller
         if (isset($params['password'])) {
             $params['password'] = password_hash($params['password'], PASSWORD_DEFAULT);
             $params['password_algo'] = NULL;
+            $params['password_salt'] = NULL;
         } else {
             unset($params['password']);
         }
@@ -317,6 +327,12 @@ class UserController extends Controller
         } catch (\Exception $e) {
             Log::error($e);
             return $this->fail([500, '保存失败']);
+        }
+
+        if (isset($params['password'])) {
+            // Keep only the session of an administrator who changes their own password here.
+            $own = $request->user()->is($user) ? $request->user()->currentAccessToken()?->id : null;
+            (new AuthService($user))->removeAllSessions($own);
         }
 
         HookManager::call('admin.user.update.after', [
@@ -363,8 +379,8 @@ class UserController extends Controller
         if ($scope === 'selected') {
             $query->whereIn('id', $userIds);
         } elseif ($scope === 'filtered') {
-            $this->applyFiltersAndSorts($request, $query);
-        } // all: ignore filter/sort
+            $this->applyFilters($request, $query);
+        } // Always in ID order: the rows are read in pages, and traffic changes meanwhile.
 
         $filename = 'users_' . date('Y-m-d_His') . '.csv';
 
@@ -621,20 +637,15 @@ class UserController extends Controller
             }
         }
 
-        $sortType = in_array($request->input('sort_type'), ['ASC', 'DESC']) ? $request->input('sort_type') : 'DESC';
-        $sort = $request->input('sort') ? $request->input('sort') : 'created_at';
-
         $builder = User::query()
             ->with('plan:id,name')
             ->orderBy('id', 'desc');
 
         if ($scope === 'filtered') {
-            // filtered: apply filters/sort
-            $builder->orderBy($sort, $sortType);
-            $this->applyFiltersAndSorts($request, $builder);
+            $this->applyFilters($request, $builder);
         } elseif ($scope === 'selected') {
             $builder->whereIn('id', $userIds);
-        } // all: ignore filter/sort
+        } // Always in ID order: the members are read in pages, and traffic changes meanwhile.
 
         $subject = $request->input('subject');
         $content = $request->input('content');
@@ -685,30 +696,33 @@ class UserController extends Controller
         $scope = $scopeInfo['scope'];
         $userIds = $scopeInfo['user_ids'];
 
+        // Banning everyone has to be asked for. An empty selection or filter must not end up there.
+        if (($scope === 'all' && $request->input('scope') !== 'all')
+            || ($scope === 'filtered' && !$this->hasEffectiveFilter($request))) {
+            return $this->fail([422, '请选择要封禁的用户']);
+        }
+
         if ($scope === 'selected') {
             if (empty($userIds)) {
                 return $this->fail([422, 'user_ids不能为空']);
             }
         }
 
-        $sortType = in_array($request->input('sort_type'), ['ASC', 'DESC']) ? $request->input('sort_type') : 'DESC';
-        $sort = $request->input('sort') ? $request->input('sort') : 'created_at';
-
-        $builder = User::query()->orderBy('id', 'desc');
+        $builder = User::query();
 
         if ($scope === 'filtered') {
-            // filtered: keep current semantics
-            $builder->orderBy($sort, $sortType);
-            $this->applyFiltersAndSorts($request, $builder);
+            $this->applyFilters($request, $builder);
         } elseif ($scope === 'selected') {
             $builder->whereIn('id', $userIds);
         } // all: ignore filter/sort
 
         try {
             DB::transaction(function () use ($builder): void {
-                $ids = (clone $builder)->reorder()->lockForUpdate()->pluck('id');
-                $builder->update(['banned' => 1]);
+                // Banning the administrators would lock everyone out of the panel.
+                $ids = $builder->toBase()->lockForUpdate()->get(['id', 'is_admin'])
+                    ->reject(fn (object $user) => $user->is_admin)->pluck('id');
                 foreach ($ids->chunk(500) as $chunk) {
+                    User::whereIn('id', $chunk)->update(['banned' => 1]);
                     \Laravel\Sanctum\PersonalAccessToken::where('tokenable_type', (new User())->getMorphClass())
                         ->whereIn('tokenable_id', $chunk)->delete();
                 }
@@ -717,6 +731,7 @@ class UserController extends Controller
             Log::error($e);
             return $this->fail([500, '处理失败']);
         }
+
         // Full refresh not implemented.
         return $this->success(true);
     }

@@ -62,14 +62,16 @@ class CouponController extends Controller
             DB::beginTransaction();
             $coupon = Coupon::find($request->input('id'));
             if (!$coupon) {
-                throw new ApiException(400201, '优惠券不存在');
+                throw new ApiException('优惠券不存在');
             }
             $coupon->update($params);
             DB::commit();
         } catch (\Exception $e) {
+            DB::rollBack();
             \Log::error($e);
             return $this->fail([500, '保存失败']);
         }
+        return $this->success(true);
     }
 
     public function show(Request $request)

@@ -4,9 +4,10 @@ namespace App\Services\Auth;
 
 use App\Jobs\SendEmailJob;
 use App\Models\User;
+use App\Services\AuthService;
 use App\Utils\CacheKey;
-use App\Utils\Helper;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class MailLinkService
 {
@@ -25,6 +26,13 @@ class MailLinkService
             return [false, [404, null]];
         }
 
+        // Never build the link from the request: its host is whatever the sender typed, and the link signs in.
+        $siteUrl = admin_setting('app_url') ?: config('app.url');
+        if (in_array(parse_url((string) $siteUrl, PHP_URL_HOST), [null, false, 'localhost'], true)) {
+            Log::error('Login mail not sent: set the site address in the admin panel first.');
+            return [false, [500, __('Mail login is not available, please contact support')]];
+        }
+
         if (Cache::get(CacheKey::get('LAST_SEND_LOGIN_WITH_MAIL_LINK_TIMESTAMP', $email))) {
             return [false, [429, __('Sending frequently, please try again later')]];
         }
@@ -34,17 +42,10 @@ class MailLinkService
             return [true, true]; // 成功但用户不存在，保护用户隐私
         }
 
-        $code = Helper::guid();
-        $key = CacheKey::get('TEMP_TOKEN', $code);
-        Cache::put($key, $user->id, 300);
+        $code = (new AuthService($user))->createLoginCode(300);
         Cache::put(CacheKey::get('LAST_SEND_LOGIN_WITH_MAIL_LINK_TIMESTAMP', $email), time(), 60);
 
-        $redirectUrl = '/#/login?verify=' . $code . '&redirect=' . ($redirect ? $redirect : 'dashboard');
-        if (admin_setting('app_url')) {
-            $link = admin_setting('app_url') . $redirectUrl;
-        } else {
-            $link = url($redirectUrl);
-        }
+        $link = rtrim($siteUrl, '/') . '/#/login?verify=' . $code . '&redirect=' . rawurlencode($redirect ?: 'dashboard');
 
         $this->sendMailLinkEmail($user, $link);
 
@@ -82,21 +83,6 @@ class MailLinkService
      */
     public function handleTokenLogin(string $token): ?int
     {
-        $key = CacheKey::get('TEMP_TOKEN', $token);
-        $userId = Cache::get($key);
-
-        if (!$userId) {
-            return null;
-        }
-
-        $user = User::find($userId);
-
-        if (!$user || $user->banned) {
-            return null;
-        }
-
-        Cache::forget($key);
-
-        return $userId;
+        return AuthService::redeemLoginCode($token)?->id;
     }
 }
