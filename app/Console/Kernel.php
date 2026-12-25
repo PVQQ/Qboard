@@ -30,6 +30,8 @@ class Kernel extends ConsoleKernel
         Cache::put(CacheKey::get('SCHEDULE_LAST_CHECK_AT', null), time());
         // v2board
         $schedule->command('xboard:statistics')->dailyAt('0:10')->onOneServer();
+        // The traffic day can end at any hour here, and some zones skip midnight when clocks change.
+        $schedule->command('xboard:statistics --traffic')->hourly()->onOneServer();
         // check
         $schedule->command('check:order')->everyMinute()->onOneServer()->withoutOverlapping(5);
         $schedule->command('check:commission')->everyMinute()->onOneServer()->withoutOverlapping(5);

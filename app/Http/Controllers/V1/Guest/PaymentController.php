@@ -4,6 +4,7 @@ namespace App\Http\Controllers\V1\Guest;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Services\CheckoutSettlement;
 use App\Services\OrderService;
 use App\Services\PaymentService;
 use Illuminate\Http\Request;
@@ -29,9 +30,10 @@ class PaymentController extends Controller
                 return 'success';
             }
             $confirm = $verify['confirm'] ?? null;
-            unset($verify['confirm']);
+            $review = $verify['review'] ?? null;
+            unset($verify['confirm'], $verify['review']);
             HookManager::call('payment.notify.verified', $verify);
-            if (!$this->handle($verify['trade_no'], $verify['callback_no'], $confirm)) {
+            if (!$this->handle($verify['trade_no'], $verify['callback_no'], $confirm, $review)) {
                 return $this->fail([400, 'handle error']);
             }
             return (isset($verify['custom_result']) ? $verify['custom_result'] : 'success');
@@ -41,20 +43,12 @@ class PaymentController extends Controller
         }
     }
 
-    private function handle($tradeNo, $callbackNo, ?\Closure $confirm): bool
+    private function handle($tradeNo, $callbackNo, ?\Closure $confirm, ?\Closure $review): bool
     {
         $order = Order::where('trade_no', $tradeNo)->first();
         if (!$order) {
             return false;
         }
-        $orderService = new OrderService($order);
-        if (!$orderService->paid($callbackNo, $confirm)) {
-            return false;
-        }
-
-        if ($orderService->paymentApplied()) {
-            HookManager::call('payment.notify.success', $orderService->order);
-        }
-        return true;
+        return CheckoutSettlement::apply(new OrderService($order), $callbackNo, $confirm, $review);
     }
 }

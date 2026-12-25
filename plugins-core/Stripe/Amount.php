@@ -24,4 +24,10 @@ final class Amount
         }
         return $zero ? intdiv($hundredths, 100) : $hundredths;
     }
+
+    public static function format(int $amount, string $currency): string
+    {
+        return strtoupper($currency) . ' ' . (in_array($currency, self::ZERO_DECIMAL, true)
+            ? $amount : sprintf('%d.%02d', intdiv($amount, 100), $amount % 100));
+    }
 }

@@ -21,6 +21,13 @@ final class TrafficCalendar
         return ($type === 'm' ? $date->startOfMonth() : $date->startOfDay())->timestamp;
     }
 
+    /** The day with this date, as [start, end). */
+    public static function day(string $date): array
+    {
+        $start = CarbonImmutable::parse($date, config('app.traffic_timezone'))->startOfDay();
+        return [$start->timestamp, $start->addDay()->startOfDay()->timestamp];
+    }
+
     /** Half-open ranges [start, end). Calendar days may have 23 or 25 hours. */
     public static function range(Request $request): array
     {

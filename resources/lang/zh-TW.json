@@ -36,6 +36,7 @@
     "Payment method is not available": "支付方式不可用",
     "You can only cancel pending orders": "只可以取消待支付訂單",
     "Cancel failed": "取消失敗",
+    "Payment is still being confirmed, please try again later": "付款正在確認，請稍後再試",
     "Currency conversion has timed out, please try again later": "貨幣轉換超時，請稍後再試",
     "Payment gateway request failed": "支付網關請求失敗",
     "Oops, there's a problem... Please refresh the page and try again later": "出現了點問題，請刷新頁面稍後再試",
