@@ -36,7 +36,7 @@ class PlanAndGuidePagesTest extends TestCase
             ->flatten(1)->pluck('title')->all();
     }
 
-    public function test_guides_are_shown_in_another_language_when_there_is_no_translation(): void
+    public function test_guides_are_shown_in_another_language_when_there_is_none_in_the_own_one(): void
     {
         $this->signIn();
         $this->assertSame([], $this->titles('en-US'));

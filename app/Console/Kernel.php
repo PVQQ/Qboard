@@ -41,8 +41,6 @@ class Kernel extends ConsoleKernel
         $schedule->command('reset:log')->daily()->onOneServer();
         // send
         $schedule->command('send:remindMail', ['--force'])->dailyAt('11:30')->onOneServer();
-        // Translations that failed, or that a new language needs.
-        $schedule->command('xboard:translate')->everyTenMinutes()->onOneServer()->withoutOverlapping(60)->runInBackground();
         // horizon metrics
         $schedule->command('horizon:snapshot')->everyFiveMinutes()->onOneServer();
         // cleanup stale online_count (GC for Redis TTL expiration)

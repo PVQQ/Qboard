@@ -1,13 +1,9 @@
-@php
-    $say = \Illuminate\Support\Facades\File::json(resource_path('theme/messages.json'))[$language];
-    $isOriginal = request()->boolean('original');
-@endphp
 <!DOCTYPE html>
-<html lang="{{ $language }}" dir="{{ $language === 'fa-IR' ? 'rtl' : 'ltr' }}">
+<html lang="{{ $page->language }}" dir="{{ $page->language === 'fa-IR' ? 'rtl' : 'ltr' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $text['title'] }} - {{ $site }}</title>
+    <title>{{ $page->title }} - {{ $site }}</title>
     <style>
         :root { color-scheme: light dark; --text: #1f2328; --quiet: #5f6873; --line: #d9dee4; --page: #fff; --link: #0b5cad; }
         @media (prefers-color-scheme: dark) { :root { --text: #e6e8eb; --quiet: #a0a8b1; --line: #363c43; --page: #16181b; --link: #7cb8f5; } }
@@ -38,22 +34,15 @@
         @if(count($links) > 1)
             <nav>
                 @foreach($links as $slug => $title)
-                    <a href="/{{ $slug }}?lang={{ $language }}" @if($slug === $page->slug) aria-current="page" @endif>{{ $title }}</a>
+                    <a href="/{{ $slug }}" @if($slug === $page->slug) aria-current="page" @endif>{{ $title }}</a>
                 @endforeach
             </nav>
         @endif
     </header>
     <main>
-        <h1 lang="{{ $text['language'] }}">{{ $text['title'] }}</h1>
-        <p class="about">
-            {{ str_replace('{date}', date('Y-m-d', $page->updated_at), $say['updated']) }}
-            @if(isset($text['edited']))
-                <br>{{ $text['edited'] ? '' : $say['machine'] }} <a href="?lang={{ $language }}&amp;original=1">{{ $say['showOriginal'] }}</a>
-            @elseif($isOriginal && $page->language !== $language)
-                <br><a href="?lang={{ $language }}">{{ $say['showTranslation'] }}</a>
-            @endif
-        </p>
-        <div lang="{{ $text['language'] }}" dir="auto">{!! $html !!}</div>
+        <h1>{{ $page->title }}</h1>
+        <p class="about">{{ str_replace('{date}', date('Y-m-d', $page->updated_at), $say['updated']) }}</p>
+        {!! $html !!}
     </main>
 </body>
 </html>

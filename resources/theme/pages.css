@@ -36,8 +36,9 @@ html.dark section.cus-scroll-y {
 .qb-back::before { content: ''; width: 7px; height: 7px; border: solid; border-width: 0 0 2px 2px; rotate: 45deg; }
 [dir=rtl] .qb-back::before { rotate: 225deg; }
 .qb-link { margin-inline-start: 10px; text-decoration: underline; }
-.qb-machine { display: block; }
-.qb-machine .qb-link { margin: 0; font: inherit; }
+.qb-foreign { margin: 0 0 16px; padding: 8px 12px; border-inline-start: 3px solid var(--line); color: var(--muted); font-size: 14px; }
+/* Google Chrome has translated the page. */
+html[class*="translated-"] .qb-foreign { display: none; }
 .qb-policies { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; }
 .qb-policies a { color: inherit; text-decoration: underline; }
 footer.qb-policies { margin-top: 28px; color: var(--muted); }

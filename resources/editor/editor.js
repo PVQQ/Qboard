@@ -30,20 +30,13 @@ function preview(html) {
 const SPECIAL = 'script, style, iframe, object, embed, video, audio, canvas, svg, math, form, button, input, textarea, select, details, [colspan], [rowspan]';
 // A cell of a Markdown table holds one line.
 const SPECIAL_TABLE = SPECIAL + ', caption, br, p, div, ul, ol, pre, blockquote, table';
-const PLAIN = 'h1, h2, h3, h4, h5, h6, p, br, hr, strong, b, em, i, del, s, code, pre, blockquote, ul, ol, li, a, img, table, thead, tbody, tr, th, td, span[data-type=html]';
-const PLAIN_ATTRIBUTES = ['href', 'src', 'alt', 'title', 'start', 'data-type', 'data-value'];
 
 /**
  * Turns HTML into headings, text, lists, links, pictures and tables that can be edited.
  * What has no equivalent, such as a button that runs a script, stays a block of HTML.
- * With `careful`, everything that would lose its look stays HTML too.
  */
-function toDocument(html, schema, careful) {
+function toDocument(html, schema) {
     const page = new DOMParser().parseFromString('<body>' + html, 'text/html'), {body} = page;
-    // A translation comes in one plain element.
-    while (body.childElementCount === 1 && body.firstElementChild.matches('div:not([style], [class], [id])') && body.textContent.trim() === body.firstElementChild.textContent.trim()) {
-        body.firstElementChild.replaceWith(...body.firstElementChild.childNodes);
-    }
     const keep = node => {
         const mark = page.createElement('span');
         mark.dataset.type = 'html';
@@ -57,10 +50,6 @@ function toDocument(html, schema, careful) {
         node.replaceWith(place);
     };
     const all = selector => [...body.querySelectorAll(selector)].filter(element => body.contains(element));
-    if (careful) {
-        [...body.children].filter(element => [element, ...element.querySelectorAll('*')].some(part => !part.matches(PLAIN)
-            || [...part.attributes].some(({name, value}) => !PLAIN_ATTRIBUTES.includes(name) && !/^language-/.test(value) && !(name === 'align' && part.matches('th, td'))))).forEach(keep);
-    }
     // Only its first row has headings, and then only headings.
     all('table').filter(table => table.querySelector(SPECIAL_TABLE)
         || [...table.rows].some((row, index) => row.querySelector('th') && (index > 0 || row.querySelector('td')))).forEach(keep);
@@ -293,9 +282,9 @@ export async function createEditor(root, {value, language, label, render, upload
             }));
             return found;
         },
-        makeEditable: careful => act(view => {
+        makeEditable: () => act(view => {
             const {tr, doc, schema} = view.state;
-            view.dispatch(tr.replaceWith(0, doc.content.size, toDocument(render(crepe.getMarkdown()), schema, careful).content));
+            view.dispatch(tr.replaceWith(0, doc.content.size, toDocument(render(crepe.getMarkdown()), schema).content));
         }),
     };
 }

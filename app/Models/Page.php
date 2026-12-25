@@ -13,7 +13,6 @@ class Page extends Model
     protected $dateFormat = 'U';
     protected $guarded = ['id'];
     protected $casts = [
-        'translate' => 'boolean',
         'show' => 'boolean',
         'created_at' => 'timestamp',
         'updated_at' => 'timestamp',

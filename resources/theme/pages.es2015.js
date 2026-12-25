@@ -149,7 +149,7 @@ function boardAsk(options) {
   }, options)).then(resolve));
 }
 function boardPolicies(links) {
-  return Object.entries(links || {}).map(([name, url]) => ({ text: boardSay(name), url: url.startsWith("/") ? url + "?lang=" + boardLocale() : url }));
+  return Object.entries(links || {}).map(([name, url]) => ({ text: boardSay(name), url }));
 }
 function boardPolicyLinks() {
   var _a;
@@ -409,10 +409,7 @@ const BoardCheckout = board.define({ name: "BoardCheckout", setup() {
   };
 } });
 function boardParse(body) {
-  const page = new DOMParser().parseFromString("<body>" + boardMarkdown.render(body || ""), "text/html");
-  const frame = page.body.firstElementChild;
-  if (page.body.childElementCount === 1 && frame.tagName === "DIV" && !frame.attributes.length) frame.replaceWith(...frame.childNodes);
-  return page;
+  return new DOMParser().parseFromString("<body>" + boardMarkdown.render(body || ""), "text/html");
 }
 function boardPlainText(body) {
   const page = boardParse(body);
@@ -434,6 +431,24 @@ function boardMark(text, words) {
   const pattern = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   return pattern ? text.split(new RegExp("(" + pattern + ")", "gi")).map((part, index) => index % 2 ? board.h("mark", part) : part) : text;
 }
+const boardForeign = new URLSearchParams(window.location.search).get("guides");
+function boardDeclare(language, path, onward = false) {
+  const foreign = language === boardLocale() ? null : language;
+  if (foreign === boardForeign) return false;
+  const address = new URL(window.location.href);
+  address.hash = "#" + path;
+  foreign ? address.searchParams.set("guides", foreign) : address.searchParams.delete("guides");
+  onward ? window.location.assign(address) : window.location.replace(address);
+  return true;
+}
+board.router.beforeEach((to, from) => !boardForeign || to.path === "/knowledge" || !boardDeclare(boardLocale(), to.fullPath, from.matched.length > 0));
+function boardOwn(attributes = {}) {
+  return boardForeign ? __spreadValues({ translate: "no" }, attributes) : attributes;
+}
+function boardLanguageName(code) {
+  const name = { "zh-CN": "zh-Hans", "zh-TW": "zh-Hant" }[code] || code.slice(0, 2);
+  return !Intl.DisplayNames ? code : new Intl.DisplayNames([boardLocale()], { type: "language" }).of(name);
+}
 let boardGuides = {};
 board.router.afterEach((to) => {
   if (to.path !== "/knowledge") boardGuides = {};
@@ -445,13 +460,13 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
     boardGuides = { owner, loaded: Date.now(), articles: [], query: "", position: 0 };
   }
   const cache = boardGuides;
-  const route = board.useRoute(), articles = ref(cache.articles), article = ref(null), original = ref(false), query = ref(cache.query);
+  const route = board.useRoute(), articles = ref(cache.articles), article = ref(null), query = ref(cache.query);
   board.watch(query, (value) => {
     cache.query = value;
   });
   const words = computed(() => query.value.toLowerCase().split(/\s+/).filter(Boolean));
   const categories = computed(() => [...new Set(articles.value.map((item) => item.category))]);
-  const matches = computed(() => articles.value.filter((item) => words.value.every((word) => (item.title + " " + item.category + " " + item.text).toLowerCase().includes(word))).sort((a, b) => hits(b) - hits(a)));
+  const matches = computed(() => articles.value.filter((item) => words.value.every((word) => [item.title, item.category, item.text, item.shown].join(" ").toLowerCase().includes(word))).sort((a, b) => hits(b) - hits(a)));
   const hits = (item) => words.value.filter((word) => item.title.toLowerCase().includes(word)).length;
   const device = boardDevice();
   const suggested = computed(() => {
@@ -463,14 +478,32 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
   window.copy = board.copy;
   window.jump = open;
   const page = boardLoader(() => __async(null, null, function* () {
+    var _a;
     if (!articles.value.length) {
       const data = yield boardGet("/user/knowledge/fetch?language=" + boardLocale());
       articles.value = cache.articles = Object.values(data).flat().map((item) => __spreadValues(__spreadValues({}, item), boardPlainText(item.body)));
     }
     const id = Number(route.query.id);
-    article.value = !id ? null : !original.value && articles.value.find((item) => item.id === id) || (yield boardGet("/user/knowledge/fetch?id=" + id + (original.value ? "&original=1" : "&language=" + boardLocale())));
+    article.value = !id ? null : articles.value.find((item) => item.id === id) || (yield boardGet("/user/knowledge/fetch?id=" + id));
+    const count = {};
+    articles.value.forEach(({ language }) => {
+      count[language] = (count[language] || 0) + 1;
+    });
+    const usual = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+    if (boardDeclare(((_a = article.value) == null ? void 0 : _a.language) || usual || boardLocale(), route.fullPath)) yield new Promise(() => {
+    });
   }));
   const scroller = () => document.querySelector("section.cus-scroll-y");
+  function readShown() {
+    document.querySelectorAll(".qb-guides section[id]").forEach((section) => {
+      const category = section.querySelector("h3").textContent;
+      section.querySelectorAll("li").forEach((line) => {
+        const item = articles.value.find(({ id }) => id === Number(line.dataset.id));
+        item.shown = category + " " + line.textContent;
+      });
+    });
+  }
+  const foreign = (language) => language !== boardLocale() && h("p", boardOwn({ class: "qb-foreign" }), boardSay("foreign", { language: boardLanguageName(language) }));
   board.onMounted(() => __async(null, null, function* () {
     yield page.run();
     if (!article.value) requestAnimationFrame(() => {
@@ -484,7 +517,7 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
     const remember = () => {
       if (!article.value && scroller()) cache.position = scroller().scrollTop;
     };
-    return h("li", { key: item.id }, h("a", { href: "#/knowledge?id=" + item.id, onClick: remember }, [
+    return h("li", { key: item.id + " " + words.value.join(" "), "data-id": item.id }, h("a", { href: "#/knowledge?id=" + item.id, onClick: remember }, [
       h("strong", boardMark(item.title, words.value)),
       excerpt && text && h("span", { class: "qb-muted" }, boardMark(text, words.value))
     ]));
@@ -494,7 +527,7 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
     if (!articles.value.length) return boardNotice(boardSay("noGuides"), ticket);
     const jump = (index) => document.getElementById("qb-category-" + index).scrollIntoView({ behavior: "smooth" });
     return [
-      h("header", { class: "qb-head" }, [
+      h("header", boardOwn({ class: "qb-head" }), [
         h("h2", boardSay("guides")),
         h("input", {
           type: "search",
@@ -503,15 +536,17 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
           placeholder: boardSay("search"),
           "aria-label": boardSay("search"),
           onInput: (event) => {
+            readShown();
             query.value = event.target.value;
           }
         })
       ]),
+      boardForeign && foreign(boardForeign),
       words.value.length ? matches.value.length ? h("section", { class: "qb-panel", "aria-live": "polite" }, h("ul", { class: "qb-list" }, matches.value.map((item) => row(item, true)))) : boardNotice(boardSay("noMatch", { query: query.value.trim() }), ticket) : h("div", { class: "qb-guides" }, [
         categories.value.length > 1 && h("nav", { "aria-label": boardSay("guides") }, categories.value.map((name, index) => h("button", { type: "button", key: name, onClick: () => jump(index) }, name))),
         h("div", [
           suggested.value.length > 0 && h("section", { class: "qb-panel is-suggested" }, [
-            h("h3", boardSay("device")),
+            h("h3", boardOwn(), boardSay("device")),
             h("ul", { class: "qb-list" }, suggested.value.map((item) => row(item, true)))
           ]),
           ...categories.value.map((name, index) => h("section", { key: name, class: "qb-panel", id: "qb-category-" + index }, [
@@ -531,11 +566,13 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
       heading.id = "qb-part-" + index;
       return { id: heading.id, text: heading.textContent, sub: heading.tagName === "H3" };
     });
+    page2.querySelectorAll("pre, code, kbd, .v2board-no-access").forEach((element) => element.setAttribute("translate", "no"));
     page2.querySelectorAll("pre").forEach((block) => {
       const frame = page2.createElement("div"), button = page2.createElement("button");
       frame.className = "qb-code";
       button.type = "button";
       button.dataset.copy = "";
+      if (boardForeign) button.setAttribute("translate", "no");
       button.textContent = boardSay("copy");
       block.replaceWith(frame);
       frame.append(block, button);
@@ -553,43 +590,42 @@ const BoardGuides = board.define({ name: "BoardGuides", setup() {
     return { html: page2.body.innerHTML, headings };
   });
   function read() {
-    const { html, headings } = rendered.value, { title, updated_at, id, translated_from } = article.value;
-    const group = (articles.value.find((item) => item.id === id) || article.value).category;
-    const more = articles.value.filter((item) => item.category === group && item.id !== id).slice(0, 5);
+    const { html, headings } = rendered.value, { title, category, language, updated_at, id } = article.value;
+    const more = articles.value.filter((item) => item.category === category && item.id !== id).slice(0, 5);
     const copyCode = (event) => {
       var _a;
       if (((_a = event.target.dataset) == null ? void 0 : _a.copy) !== void 0) board.copy(event.target.previousElementSibling.textContent.trim());
     };
     return [
-      h("button", { type: "button", class: "qb-back", onClick: () => open() }, boardSay("allGuides")),
+      h("button", boardOwn({ type: "button", class: "qb-back", onClick: () => open() }), boardSay("allGuides")),
       h("div", { class: ["qb-reader", headings.length > 2 && "has-contents"] }, [
-        h("article", { class: "qb-panel", dir: "auto" }, [
+        h("article", { class: "qb-panel", dir: "auto", lang: language }, [
           h("h1", title),
-          h("p", { class: "qb-muted" }, [boardSay("updated", { date: boardDate(updated_at) }), (translated_from || original.value) && h("span", { class: "qb-machine" }, [
-            translated_from && boardSay("machine") + " ",
-            h("button", { type: "button", class: "qb-link", onClick: () => {
-              original.value = !original.value;
-              page.run();
-            } }, boardSay(original.value ? "showTranslation" : "showOriginal"))
-          ])]),
+          h("p", boardOwn({ class: "qb-muted" }), boardSay("updated", { date: boardDate(updated_at) })),
+          foreign(language),
           h("div", { key: id, class: "markdown-body custom-html-style", innerHTML: html, onClick: copyCode })
         ]),
-        headings.length > 2 && h("nav", { "aria-label": boardSay("onPage") }, [h("h3", boardSay("onPage")), headings.map((item) => h("button", {
+        headings.length > 2 && h("nav", { "aria-label": boardSay("onPage") }, [h("h3", boardOwn(), boardSay("onPage")), headings.map((item) => h("button", {
           type: "button",
           key: item.id,
           class: { "is-sub": item.sub },
           onClick: () => document.getElementById(item.id).scrollIntoView({ behavior: "smooth" })
         }, item.text))]),
         h("footer", [
-          more.length > 0 && h("section", { class: "qb-panel" }, [h("h3", boardSay("more", { category: group })), h("ul", { class: "qb-list" }, more.map((item) => row(item, false)))]),
-          h("p", { class: "qb-muted" }, [boardSay("stuck") + " ", h("a", { href: "#/ticket" }, boardSay("ticket"))])
+          more.length > 0 && h("section", { class: "qb-panel" }, [h("h3", boardSay("more", { category })), h("ul", { class: "qb-list" }, more.map((item) => row(item, false)))]),
+          h("p", boardOwn({ class: "qb-muted" }), [boardSay("stuck") + " ", h("a", { href: "#/ticket" }, boardSay("ticket"))])
         ])
       ])
     ];
   }
+  board.onMounted(() => {
+    if (boardForeign) document.querySelectorAll("aside, header").forEach((element) => {
+      if (!element.closest(".qb")) element.setAttribute("translate", "no");
+    });
+  });
   return () => boardPage(page.show(() => article.value ? read() : list()));
 } });
-document.documentElement.lang = boardLocale();
+document.documentElement.lang = boardForeign || boardLocale();
 const boardStyle = document.createElement("style");
 boardStyle.textContent = boardStyles;
 document.head.append(boardStyle);

@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\V2\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Knowledge;
 use App\Models\Page;
-use App\Services\Translation\TranslationService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -19,18 +19,16 @@ class PageController extends Controller
         ]);
     }
 
-    public function save(Request $request, TranslationService $translations)
+    public function save(Request $request)
     {
         $data = $request->validate([
             'slug' => ['required', Rule::in(Page::SLUGS)],
-            'language' => ['required', Rule::in(TranslationService::LANGUAGES)],
+            'language' => ['required', Rule::in(Knowledge::LANGUAGES)],
             'title' => 'required|string|max:250',
             'body' => 'required|string',
-            'translate' => 'required|boolean',
             'show' => 'required|boolean',
         ]);
         Page::updateOrCreate(['slug' => $data['slug']], $data);
-        $translations->start();
 
         return $this->success(true);
     }

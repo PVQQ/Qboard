@@ -7,9 +7,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\KnowledgeSave;
 use App\Http\Requests\Admin\KnowledgeSort;
 use App\Models\Knowledge;
-use App\Models\Translation;
-use App\Services\Translation\TranslationService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\DB;
 
 class KnowledgeController extends Controller
@@ -22,7 +21,7 @@ class KnowledgeController extends Controller
                 return $this->fail([400202, '知识不存在']);
             return $this->success($knowledge);
         }
-        $data = Knowledge::select(['title', 'id', 'updated_at', 'language', 'translate', 'category', 'show'])
+        $data = Knowledge::select(['title', 'id', 'updated_at', 'language', 'all_languages', 'category', 'show'])
             ->orderBy('sort', 'ASC')
             ->get();
         return $this->success($data);
@@ -38,9 +37,8 @@ class KnowledgeController extends Controller
         $params = $request->validated();
 
         if (!$request->input('id')) {
-            if (!Knowledge::create($params)) {
-                return $this->fail([500, '创建失败']);
-            }
+            // The editor goes on with the new article.
+            return $this->success(Knowledge::create($params)->id);
         } else {
             try {
                 Knowledge::find($request->input('id'))->update($params);
@@ -49,7 +47,6 @@ class KnowledgeController extends Controller
                 return $this->fail([500, '创建失败']);
             }
         }
-        app(TranslationService::class)->start();
 
         return $this->success(true);
     }
@@ -69,7 +66,16 @@ class KnowledgeController extends Controller
         if (!$knowledge->save()) {
             throw new ApiException('保存失败');
         }
-        app(TranslationService::class)->start();
+
+        return $this->success(true);
+    }
+
+    /** Shows the articles of one language to everyone and hides their copies in other languages. */
+    public function merge(Request $request)
+    {
+        $language = $request->validate(['language' => ['required', Rule::exists(Knowledge::class, 'language')->where('show', true)]])['language'];
+        Knowledge::query()->where('all_languages', false)->where('language', '!=', $language)->toBase()->update(['show' => false]);
+        Knowledge::query()->where('language', $language)->toBase()->update(['all_languages' => true]);
 
         return $this->success(true);
     }
@@ -111,7 +117,6 @@ class KnowledgeController extends Controller
         if (!$knowledge->delete()) {
             return $this->fail([500, '删除失败']);
         }
-        Translation::query()->where('type', 'article')->where('item', $knowledge->id)->delete();
 
         return $this->success(true);
     }

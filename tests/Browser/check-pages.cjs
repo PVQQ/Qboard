@@ -12,14 +12,38 @@ const plans = [
     plan(3, 'Pack', {onetime_price:3000, reset_method:2}),
 ];
 const guides = {
-    Start:[{id:1, category:'Start', title:'First steps', updated_at:now, body:'# First steps\n\nHello <b>there</b>\n\n```\nsecret-link\n```'}],
-    Windows:[{id:2, category:'Windows', title:'Setup', updated_at:now, body:'<div>\n<h1>Setup</h1>\n<p>Install the unicorn client.</p>\n</div>', translated_from:'zh-CN'}],
+    Start:[{id:1, category:'Start', language:'en-US', title:'First steps', updated_at:now, body:'# First steps\n\nHello <b>there</b>\n\n```\nsecret-link\n```'}],
+    Windows:[{id:2, category:'Windows', language:'en-US', title:'Setup', updated_at:now, body:'<h1>Setup</h1>\n<p>Install the unicorn client.</p>'}],
 };
+const chineseGuides = {
+    入门:[{id:3, category:'入门', language:'zh-CN', title:'快速开始', updated_at:now, body:'# 快速开始\n\n先安装客户端。\n\n## 导入\n\n```\nsecret-link\n```'},
+        {id:4, category:'入门', language:'zh-CN', title:'续费', updated_at:now, body:'在订单页续费。'}],
+    English:[{id:5, category:'English', language:'en-US', title:'Refunds', updated_at:now, body:'Within 7 days.'}],
+};
+/** Does to the page what the translation of Chrome does: every text goes into <font>, also a text that comes later. */
+function translate(words) {
+    const change = node => {
+        const text = node.data.trim(), own = node.parentElement?.closest('[translate=no], font, script, style');
+        if (own || !words[text]) return;
+        const font = document.createElement('font'), inner = document.createElement('font');
+        inner.textContent = words[text];
+        font.append(inner);
+        node.replaceWith(font);
+    };
+    const all = root => {
+        const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), found = root.nodeType === 3 ? [root] : [];
+        while (texts.nextNode()) found.push(texts.currentNode);
+        found.forEach(change);
+    };
+    document.documentElement.classList.add('translated-ltr');
+    all(document.body);
+    new MutationObserver(changes => changes.forEach(({addedNodes}) => addedNodes.forEach(node => node.isConnected && all(node)))).observe(document.body, {childList:true, subtree:true});
+}
 const user = {id:2, uuid:'fixture', email:'buyer@example.test', plan_id:1, expired_at:now + 86400 * 40, balance:0};
 
 let guideRequests = 0;
 
-async function member(test, {info = user, orders = [], signedIn = true} = {}) {
+async function member(test, {info = user, orders = [], signedIn = true, articles = guides} = {}) {
     const html = execFileSync('php', ['tests/Browser/render-traffic.php'], {encoding:'utf8'});
     const browser = await chromium.launch({executablePath:process.env.CHROME_BIN, headless:true});
     const errors = [], outside = [], sent = [];
@@ -44,7 +68,7 @@ async function member(test, {info = user, orders = [], signedIn = true} = {}) {
             if (path.endsWith('/knowledge/fetch')) guideRequests++;
             const id = Number(url.searchParams.get('id'));
             const data = path.endsWith('/plan/fetch') ? (id ? plans.find(item => item.id === id) : plans)
-                : path.endsWith('/knowledge/fetch') ? (url.searchParams.get('original') ? {...guides.Windows[0], title:'安装', body:'请安装', translated_from:null} : guides) : path.endsWith('/user/info') ? info
+                : path.endsWith('/knowledge/fetch') ? articles : path.endsWith('/user/info') ? info
                 : path.endsWith('/comm/config') ? {tos_url:'/terms', currency:'USD', currency_symbol:'$', policies:{terms:'/terms', refund:'https://example.com/refund'}} : path.endsWith('/order/fetch') ? orders
                 : path.endsWith('/coupon/check') ? {name:'Ten off', type:2, value:10, code:'TEN'}
                 : path.endsWith('/order/save') ? 'ORDER1' : path.endsWith('/order/cancel') ? true : {};
@@ -77,7 +101,7 @@ async function member(test, {info = user, orders = [], signedIn = true} = {}) {
         // Not sold for a year, so it keeps its own price.
         assert.match(await row('Premium').innerText(), /\$20\.00 a month\s+Only sold for 1 month\./);
         assert.deepEqual(await page.locator('.qb-policies a').evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href')])),
-            [['Terms of service', '/terms?lang=en-US'], ['Refund policy', 'https://example.com/refund']]);
+            [['Terms of service', '/terms'], ['Refund policy', 'https://example.com/refund']]);
         await row('Starter').getByRole('button').click();
         await page.waitForURL(/plan\/1\?period=year_price/);
         await page.getByText('Your order').waitFor();
@@ -130,43 +154,93 @@ async function member(test, {info = user, orders = [], signedIn = true} = {}) {
         assert.match(await page.locator('.qb article').innerHTML(), /<b>there<\/b>/);
         await page.goBack();
         await page.getByText('Setup').first().click();
-        // The title comes once, and the frame of the translation is gone.
-        assert.match(await page.locator('.qb article').innerText(), /^Setup\s+Updated .*\s+Translated automatically\. Show the original\s+Install the unicorn client\.$/);
-        await page.getByText('Show the original').click();
-        await page.getByText('请安装').waitFor();
-        assert.equal(guideRequests, 2);
-        await page.getByText('Show the translation').click();
-        await page.getByText('Install the unicorn client.').waitFor();
+        // The title comes once.
+        assert.match(await page.locator('.qb article').innerText(), /^Setup\s+Updated .*\s+Install the unicorn client\.$/);
+        assert.equal(guideRequests, 1);
         await open('/plan');
         await open('/knowledge');
         // After the visit to another page, the member may have a plan.
-        assert.equal(guideRequests, 3);
+        assert.equal(guideRequests, 2);
         console.log('PASS guides');
     });
+
+    await member(async ({page, open, text}) => {
+        const state = async () => [new URL(page.url()).search + new URL(page.url()).hash, await page.evaluate(() => document.documentElement.lang)];
+        await open('/plan');
+        await page.evaluate(() => { location.hash = '#/knowledge'; });
+        // Most guides are in Chinese, so the page loads as a Chinese page. Browsers go by that when they offer to translate.
+        await page.waitForURL(/\?guides=zh-CN#\/knowledge$/);
+        await page.locator('.qb-foreign').waitFor();
+        assert.deepEqual(await state(), ['?guides=zh-CN#/knowledge', 'zh-CN']);
+        assert.match(await text(), /^Guides\s+Written in Simplified Chinese\. Use the translate button/);
+        assert.equal(await page.locator('.qb-head').getAttribute('translate'), 'no');
+        await page.evaluate(translate, {入门:'Getting started', 快速开始:'Quick start', 续费:'Renewal', '先安装客户端。':'Install the client first.', 导入:'Import', 'secret-link':'WRONG', Guides:'WRONG', 'All guides':'WRONG'});
+        assert.match(await text(), /^Guides\s+Getting started\s+English\s+Getting started\s+Quick start\s+Renewal/);
+        // The search finds the words of the translation and those of the original.
+        const search = page.getByPlaceholder('Search guides'), titles = () => page.locator('.qb-list strong').allInnerTexts();
+        await search.pressSequentially('quick');
+        assert.deepEqual(await titles(), ['Quick start']);
+        await search.fill('续费');
+        assert.deepEqual(await titles(), ['Renewal']);
+        await search.fill('');
+        await page.getByText('Quick start').click();
+        await page.getByText('Install the client first.').waitFor();
+        assert.match(await text(), /^All guides\s+Quick start\s+Updated [\s\S]*Install the client first\.\s+Import\s+secret-link\s+Copy/);
+        await page.goBack();
+        await page.getByText('Renewal').first().waitFor();
+        // A guide in the language of the member opens as a page in that language, and the other pages do too.
+        await page.getByText('Refunds').click();
+        await page.waitForURL('https://shop.example.test/#/knowledge?id=5');
+        await page.getByText('Within 7 days.').waitFor();
+        assert.deepEqual([(await state())[1], await page.locator('.qb-foreign').count()], ['en-US', 0]);
+        await page.getByRole('button', {name:'All guides'}).click();
+        await page.waitForURL(/\?guides=zh-CN#\/knowledge$/);
+        await page.locator('.qb-foreign').waitFor();
+        await page.evaluate(() => { location.hash = '#/plan'; });
+        await page.waitForURL('https://shop.example.test/#/plan');
+        await page.locator('.qb-sheet').first().waitFor();
+        assert.equal((await state())[1], 'en-US');
+        await page.goBack();
+        await page.locator('.qb-guides').waitFor();
+        assert.deepEqual(await state(), ['?guides=zh-CN#/knowledge', 'zh-CN']);
+        console.log('PASS guides in another language, with a browser that translates');
+    }, {articles:chineseGuides});
 
     await member(async ({page}) => {
         await page.goto('https://shop.example.test/#/register');
         const consent = page.getByRole('checkbox');
         await consent.waitFor();
         assert.match(await consent.innerText(), /I have read and accept: Terms of service Refund policy/);
-        assert.equal(await consent.getByText('Terms of service').getAttribute('href'), '/terms?lang=en-US');
+        assert.equal(await consent.getByText('Terms of service').getAttribute('href'), '/terms');
         assert.equal(await page.getByRole('button', {name:'Register'}).isDisabled(), true);
         await consent.click({position:{x:8, y:8}});
         assert.equal(await page.getByRole('button', {name:'Register'}).isDisabled(), false);
         console.log('PASS sign-up with the terms');
     }, {signedIn:false});
 
-    const article = {id:7, title:'Quick start', category:'Start', language:'en-US', translate:true, show:1, updated_at:now};
+    const article = {id:7, title:'Quick start', category:'Start', language:'en-US', all_languages:true, show:1, updated_at:now};
+    let merged = [article, {...article, id:8, language:'zh-CN', all_languages:false}];
+    const sent = [];
     await admin((path, request, url) => {
-        if (path.endsWith('/knowledge/fetch')) return [article, {...article, id:8, language:'zh-CN', translate:false}];
+        if (path.endsWith('/knowledge/fetch')) return merged;
+        if (path.endsWith('/knowledge/merge')) { sent.push(request.postDataJSON()); merged = [article]; return true; }
         if (path.endsWith('/plan/fetch')) return [{id:1, name:'Starter', tags:['Popular'], show:1, sell:1, renew:1, transfer_enable:100, speed_limit:null,
             device_limit:3, capacity_limit:20, users_count:9, active_users_count:7, prices:{monthly:5, yearly:50}, group:{name:'Basic'}}];
     }, async page => {
         await page.getByRole('link', {name:'知识库管理', exact:true}).click();
         const rows = page.locator('tbody tr');
         await rows.first().waitFor();
-        assert.match(await rows.nth(0).innerText(), /所有语言/);
+        assert.match(await rows.nth(0).innerText(), /English/);
         assert.match(await rows.nth(1).innerText(), /简体中文/);
+        // One article is still separate for its language.
+        assert.equal(await page.getByRole('button', {name:'合并多语言文章'}).count(), 0);
+        merged = [{...article, all_languages:false}, {...article, id:8, language:'zh-CN', all_languages:false}];
+        await page.reload();
+        await page.getByRole('button', {name:'合并多语言文章'}).click();
+        await page.getByRole('dialog').getByRole('combobox').selectOption('en-US');
+        await page.getByRole('button', {name:'保留该语言'}).click();
+        await page.getByRole('dialog').waitFor({state:'detached'});
+        assert.deepEqual(sent, [{language:'en-US'}]);
 
         await page.getByRole('link', {name:'套餐管理', exact:true}).click();
         const starter = page.locator('tbody tr').filter({hasText:'Starter'});

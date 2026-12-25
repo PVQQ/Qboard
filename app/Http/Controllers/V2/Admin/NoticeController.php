@@ -31,9 +31,8 @@ class NoticeController extends Controller
             'popup'
         ]);
         if (!$request->input('id')) {
-            if (!Notice::create($data)) {
-                return $this->fail([500, '保存失败']);
-            }
+            // The editor goes on with the new announcement.
+            return $this->success(Notice::create($data)->id);
         } else {
             try {
                 Notice::find($request->input('id'))->update($data);

@@ -21,7 +21,6 @@ use App\Http\Controllers\V2\Admin\PaymentController;
 use App\Http\Controllers\V2\Admin\SystemController;
 use App\Http\Controllers\V2\Admin\ThemeController;
 use App\Http\Controllers\V2\Admin\TrafficResetController;
-use App\Http\Controllers\V2\Admin\TranslationController;
 use Illuminate\Contracts\Routing\Registrar;
 
 class AdminRoute
@@ -208,6 +207,7 @@ class AdminRoute
                 $router->get('/getCategory', [KnowledgeController::class, 'getCategory']);
                 $router->post('/save', [KnowledgeController::class, 'save']);
                 $router->post('/show', [KnowledgeController::class, 'show']);
+                $router->post('/merge', [KnowledgeController::class, 'merge']);
                 $router->post('/drop', [KnowledgeController::class, 'drop']);
                 $router->post('/sort', [KnowledgeController::class, 'sort']);
             });
@@ -220,18 +220,6 @@ class AdminRoute
             ], function ($router) {
                 $router->get('/fetch', [PageController::class, 'fetch']);
                 $router->post('/save', [PageController::class, 'save']);
-            });
-
-            // Translations of articles and pages
-            $router->group([
-                'prefix' => 'translation'
-            ], function ($router) {
-                $router->get('/settings', [TranslationController::class, 'settings']);
-                $router->post('/settings', [TranslationController::class, 'saveSettings']);
-                $router->get('/fetch', [TranslationController::class, 'fetch']);
-                $router->post('/save', [TranslationController::class, 'save']);
-                $router->post('/renew', [TranslationController::class, 'renew']);
-                $router->post('/merge', [TranslationController::class, 'merge']);
             });
 
             // Payment  

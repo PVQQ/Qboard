@@ -57,14 +57,12 @@
         "yoursEnded": "Your plan ended on {date}",
         "noRenew": "This plan cannot be renewed.",
         "noPeriods": "This plan cannot be bought at the moment.",
-        "machine": "Translated automatically.",
-        "showOriginal": "Show the original",
-        "showTranslation": "Show the translation",
         "terms": "Terms of service",
         "privacy": "Privacy policy",
         "refund": "Refund policy",
         "accept": "By placing this order you accept:",
-        "consent": "I have read and accept:"
+        "consent": "I have read and accept:",
+        "foreign": "Written in {language}. Use the translate button of your browser to read it in your language."
     },
     "zh-CN": {
         "month_price": "1 个月",
@@ -124,14 +122,12 @@
         "yoursEnded": "当前套餐已于 {date} 到期",
         "noRenew": "此套餐不能续费。",
         "noPeriods": "此套餐暂时无法购买。",
-        "machine": "本文由机器自动翻译。",
-        "showOriginal": "查看原文",
-        "showTranslation": "查看译文",
         "terms": "服务条款",
         "privacy": "隐私政策",
         "refund": "退款政策",
         "accept": "提交订单即表示你接受：",
-        "consent": "我已阅读并接受："
+        "consent": "我已阅读并接受：",
+        "foreign": "本文使用{language}编写。可以用浏览器的翻译功能阅读。"
     },
     "zh-TW": {
         "month_price": "1 個月",
@@ -191,14 +187,12 @@
         "yoursEnded": "目前方案已於 {date} 到期",
         "noRenew": "此方案不能續費。",
         "noPeriods": "此方案暫時無法購買。",
-        "machine": "本文由機器自動翻譯。",
-        "showOriginal": "查看原文",
-        "showTranslation": "查看譯文",
         "terms": "服務條款",
         "privacy": "隱私權政策",
         "refund": "退款政策",
         "accept": "送出訂單即表示你接受：",
-        "consent": "我已閱讀並接受："
+        "consent": "我已閱讀並接受：",
+        "foreign": "本文以{language}撰寫。可以使用瀏覽器的翻譯功能閱讀。"
     },
     "ja-JP": {
         "month_price": "1か月",
@@ -258,14 +252,12 @@
         "yoursEnded": "ご利用プランは{date}に終了しました",
         "noRenew": "このプランは更新できません。",
         "noPeriods": "このプランは現在購入できません。",
-        "machine": "自動翻訳された文章です。",
-        "showOriginal": "原文を表示",
-        "showTranslation": "翻訳を表示",
         "terms": "利用規約",
         "privacy": "プライバシーポリシー",
         "refund": "返金ポリシー",
         "accept": "注文すると、次の内容に同意したことになります：",
-        "consent": "次の内容を読み、同意します："
+        "consent": "次の内容を読み、同意します：",
+        "foreign": "{language}で書かれています。ブラウザの翻訳機能で読むことができます。"
     },
     "ko-KR": {
         "month_price": "1개월",
@@ -325,14 +317,12 @@
         "yoursEnded": "이용하던 요금제가 {date}에 끝났습니다",
         "noRenew": "이 요금제는 갱신할 수 없습니다.",
         "noPeriods": "지금은 이 요금제를 구매할 수 없습니다.",
-        "machine": "자동으로 번역된 글입니다.",
-        "showOriginal": "원문 보기",
-        "showTranslation": "번역 보기",
         "terms": "서비스 약관",
         "privacy": "개인정보 처리방침",
         "refund": "환불 정책",
         "accept": "주문하면 다음에 동의하는 것으로 간주됩니다:",
-        "consent": "다음을 읽고 동의합니다:"
+        "consent": "다음을 읽고 동의합니다:",
+        "foreign": "{language}로 작성되었습니다. 브라우저의 번역 기능으로 읽을 수 있습니다."
     },
     "vi-VN": {
         "month_price": "1 tháng",
@@ -392,14 +382,12 @@
         "yoursEnded": "Gói của bạn đã hết hạn ngày {date}",
         "noRenew": "Gói này không thể gia hạn.",
         "noPeriods": "Hiện không thể mua gói này.",
-        "machine": "Bài viết được dịch tự động.",
-        "showOriginal": "Xem bản gốc",
-        "showTranslation": "Xem bản dịch",
         "terms": "Điều khoản dịch vụ",
         "privacy": "Chính sách quyền riêng tư",
         "refund": "Chính sách hoàn tiền",
         "accept": "Khi đặt hàng, bạn chấp nhận:",
-        "consent": "Tôi đã đọc và chấp nhận:"
+        "consent": "Tôi đã đọc và chấp nhận:",
+        "foreign": "Được viết bằng {language}. Bạn có thể đọc bằng tính năng dịch của trình duyệt."
     },
     "fa-IR": {
         "month_price": "۱ ماه",
@@ -459,14 +447,12 @@
         "yoursEnded": "طرح شما در {date} پایان یافت",
         "noRenew": "این طرح قابل تمدید نیست.",
         "noPeriods": "اکنون نمی‌توان این طرح را خرید.",
-        "machine": "این متن به‌صورت خودکار ترجمه شده است.",
-        "showOriginal": "نمایش متن اصلی",
-        "showTranslation": "نمایش ترجمه",
         "terms": "شرایط خدمات",
         "privacy": "سیاست حریم خصوصی",
         "refund": "سیاست بازپرداخت",
         "accept": "با ثبت این سفارش، موارد زیر را می‌پذیرید:",
-        "consent": "موارد زیر را خوانده‌ام و می‌پذیرم:"
+        "consent": "موارد زیر را خوانده‌ام و می‌پذیرم:",
+        "foreign": "این متن به زبان {language} نوشته شده است. می‌توانید آن را با ترجمهٔ مرورگر خود بخوانید."
     },
     "ru-RU": {
         "month_price": "1 месяц",
@@ -526,13 +512,11 @@
         "yoursEnded": "Ваш тариф закончился {date}",
         "noRenew": "Этот тариф нельзя продлить.",
         "noPeriods": "Этот тариф сейчас нельзя купить.",
-        "machine": "Переведено автоматически.",
-        "showOriginal": "Показать оригинал",
-        "showTranslation": "Показать перевод",
         "terms": "Условия использования",
         "privacy": "Политика конфиденциальности",
         "refund": "Условия возврата",
         "accept": "Оформляя заказ, вы принимаете:",
-        "consent": "Я прочитал(а) и принимаю:"
+        "consent": "Я прочитал(а) и принимаю:",
+        "foreign": "Язык текста: {language}. Его может перевести ваш браузер."
     }
 }

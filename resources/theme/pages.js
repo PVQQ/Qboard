@@ -98,9 +98,9 @@ function boardAsk(options) {
         title:board.text('注意'), type:'info', onAfterLeave:() => resolve(false), ...options,
     }).then(resolve));
 }
-/** The addresses of the pages with the terms. An address of this site gets the language of the member. */
+/** The addresses of the pages with the terms. */
 function boardPolicies(links) {
-    return Object.entries(links || {}).map(([name, url]) => ({text:boardSay(name), url:url.startsWith('/') ? url + '?lang=' + boardLocale() : url}));
+    return Object.entries(links || {}).map(([name, url]) => ({text:boardSay(name), url}));
 }
 function boardPolicyLinks() {
     return boardPolicies(board.useApp().appConfig?.policies).map(({text, url}) => board.h('a', {key:url, href:url, target:'_blank', rel:'noopener'}, text));
@@ -339,11 +339,7 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
 
 /** DOMParser does not run scripts or load images. Without <body>, it would move a leading <style> to the head. */
 function boardParse(body) {
-    const page = new DOMParser().parseFromString('<body>' + boardMarkdown.render(body || ''), 'text/html');
-    // A translation comes in one plain element.
-    const frame = page.body.firstElementChild;
-    if (page.body.childElementCount === 1 && frame.tagName === 'DIV' && !frame.attributes.length) frame.replaceWith(...frame.childNodes);
-    return page;
+    return new DOMParser().parseFromString('<body>' + boardMarkdown.render(body || ''), 'text/html');
 }
 /** What the search looks through, and the part that reads as an introduction. */
 function boardPlainText(body) {
@@ -369,6 +365,31 @@ function boardMark(text, words) {
     return pattern ? text.split(new RegExp('(' + pattern + ')', 'gi')).map((part, index) => index % 2 ? board.h('mark', part) : part) : text;
 }
 
+// Browsers offer to translate a page by the language that it declares while it loads. The theme changes its pages without
+// loading, so guides in another language than the rest of the site get a load of their own, with their language in the address.
+const boardForeign = new URLSearchParams(window.location.search).get('guides');
+/** Loads the page again when it declares another language than this one. Returns whether it does. */
+function boardDeclare(language, path, onward = false) {
+    const foreign = language === boardLocale() ? null : language;
+    if (foreign === boardForeign) return false;
+    const address = new URL(window.location.href);
+    address.hash = '#' + path;
+    foreign ? address.searchParams.set('guides', foreign) : address.searchParams.delete('guides');
+    // The way back leads to the guides only from a page that was opened from them.
+    onward ? window.location.assign(address) : window.location.replace(address);
+    return true;
+}
+board.router.beforeEach((to, from) => !boardForeign || to.path === '/knowledge' || !boardDeclare(boardLocale(), to.fullPath, from.matched.length > 0));
+/** Marks what is already in the language of the member, so that the browser leaves it alone. */
+function boardOwn(attributes = {}) {
+    return boardForeign ? {translate:'no', ...attributes} : attributes;
+}
+function boardLanguageName(code) {
+    const name = {'zh-CN':'zh-Hans', 'zh-TW':'zh-Hant'}[code] || code.slice(0, 2);
+    // Browsers from before 2021 do not have the names.
+    return !Intl.DisplayNames ? code : new Intl.DisplayNames([boardLocale()], {type:'language'}).of(name);
+}
+
 // The theme builds a page again whenever its address changes. This keeps the list, the search and the position
 // between guides. Elsewhere, the member can buy a plan or change the link, and then sees other guides.
 let boardGuides = {};
@@ -381,12 +402,12 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
         boardGuides = {owner, loaded:Date.now(), articles:[], query:'', position:0};
     }
     const cache = boardGuides;
-    const route = board.useRoute(), articles = ref(cache.articles), article = ref(null), original = ref(false), query = ref(cache.query);
+    const route = board.useRoute(), articles = ref(cache.articles), article = ref(null), query = ref(cache.query);
     board.watch(query, value => { cache.query = value; });
     const words = computed(() => query.value.toLowerCase().split(/\s+/).filter(Boolean));
     const categories = computed(() => [...new Set(articles.value.map(item => item.category))]);
     const matches = computed(() => articles.value
-        .filter(item => words.value.every(word => (item.title + ' ' + item.category + ' ' + item.text).toLowerCase().includes(word)))
+        .filter(item => words.value.every(word => [item.title, item.category, item.text, item.shown].join(' ').toLowerCase().includes(word)))
         // Guides with a match in the title are the better answer.
         .sort((a, b) => hits(b) - hits(a)));
     const hits = item => words.value.filter(word => item.title.toLowerCase().includes(word)).length;
@@ -408,10 +429,25 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
             articles.value = cache.articles = Object.values(data).flat().map(item => ({...item, ...boardPlainText(item.body)}));
         }
         const id = Number(route.query.id);
-        article.value = !id ? null : !original.value && articles.value.find(item => item.id === id)
-            || await boardGet('/user/knowledge/fetch?id=' + id + (original.value ? '&original=1' : '&language=' + boardLocale()));
+        article.value = !id ? null : articles.value.find(item => item.id === id) || await boardGet('/user/knowledge/fetch?id=' + id);
+        const count = {};
+        articles.value.forEach(({language}) => { count[language] = (count[language] || 0) + 1; });
+        const usual = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+        // The skeleton stays until the page loads again.
+        if (boardDeclare(article.value?.language || usual || boardLocale(), route.fullPath)) await new Promise(() => {});
     });
     const scroller = () => document.querySelector('section.cus-scroll-y');
+    /** A browser that has translated the list shows other words than the ones that came from the server. */
+    function readShown() {
+        document.querySelectorAll('.qb-guides section[id]').forEach(section => {
+            const category = section.querySelector('h3').textContent;
+            section.querySelectorAll('li').forEach(line => {
+                const item = articles.value.find(({id}) => id === Number(line.dataset.id));
+                item.shown = category + ' ' + line.textContent;
+            });
+        });
+    }
+    const foreign = language => language !== boardLocale() && h('p', boardOwn({class:'qb-foreign'}), boardSay('foreign', {language:boardLanguageName(language)}));
     board.onMounted(async () => {
         await page.run();
         if (!article.value) requestAnimationFrame(() => { if (scroller()) scroller().scrollTop = cache.position; });
@@ -422,7 +458,8 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
         const source = found < 0 ? item.intro : item.text, at = Math.max(0, found - 40);
         const text = (at ? '…' : '') + source.slice(at, at + 130) + (source.length > at + 130 ? '…' : '');
         const remember = () => { if (!article.value && scroller()) cache.position = scroller().scrollTop; };
-        return h('li', {key:item.id}, h('a', {href:'#/knowledge?id=' + item.id, onClick:remember}, [
+        // A translated text has other nodes than Vue made, so a new search makes a new line.
+        return h('li', {key:item.id + ' ' + words.value.join(' '), 'data-id':item.id}, h('a', {href:'#/knowledge?id=' + item.id, onClick:remember}, [
             h('strong', boardMark(item.title, words.value)),
             excerpt && text && h('span', {class:'qb-muted'}, boardMark(text, words.value)),
         ]));
@@ -432,18 +469,19 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
         if (!articles.value.length) return boardNotice(boardSay('noGuides'), ticket);
         const jump = index => document.getElementById('qb-category-' + index).scrollIntoView({behavior:'smooth'});
         return [
-            h('header', {class:'qb-head'}, [
+            h('header', boardOwn({class:'qb-head'}), [
                 h('h2', boardSay('guides')),
                 h('input', {type:'search', class:'qb-search', value:query.value, placeholder:boardSay('search'), 'aria-label':boardSay('search'),
-                    onInput:event => { query.value = event.target.value; }}),
+                    onInput:event => { readShown(); query.value = event.target.value; }}),
             ]),
+            boardForeign && foreign(boardForeign),
             words.value.length ? (matches.value.length ? h('section', {class:'qb-panel', 'aria-live':'polite'}, h('ul', {class:'qb-list'}, matches.value.map(item => row(item, true))))
                 : boardNotice(boardSay('noMatch', {query:query.value.trim()}), ticket)) : h('div', {class:'qb-guides'}, [
                 categories.value.length > 1 && h('nav', {'aria-label':boardSay('guides')}, categories.value.map((name, index) =>
                     h('button', {type:'button', key:name, onClick:() => jump(index)}, name))),
                 h('div', [
                     suggested.value.length > 0 && h('section', {class:'qb-panel is-suggested'}, [
-                        h('h3', boardSay('device')), h('ul', {class:'qb-list'}, suggested.value.map(item => row(item, true))),
+                        h('h3', boardOwn(), boardSay('device')), h('ul', {class:'qb-list'}, suggested.value.map(item => row(item, true))),
                     ]),
                     ...categories.value.map((name, index) => h('section', {key:name, class:'qb-panel', id:'qb-category-' + index}, [
                         h('h3', name), h('ul', {class:'qb-list'}, articles.value.filter(item => item.category === name).map(item => row(item, false))),
@@ -461,11 +499,14 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
             heading.id = 'qb-part-' + index;
             return {id:heading.id, text:heading.textContent, sub:heading.tagName === 'H3'};
         });
+        // A translated command or address does not work.
+        page.querySelectorAll('pre, code, kbd, .v2board-no-access').forEach(element => element.setAttribute('translate', 'no'));
         page.querySelectorAll('pre').forEach(block => {
             const frame = page.createElement('div'), button = page.createElement('button');
             frame.className = 'qb-code';
             button.type = 'button';
             button.dataset.copy = '';
+            if (boardForeign) button.setAttribute('translate', 'no');
             button.textContent = boardSay('copy');
             block.replaceWith(frame);
             frame.append(block, button);
@@ -480,39 +521,38 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
         return {html:page.body.innerHTML, headings};
     });
     function read() {
-        const {html, headings} = rendered.value, {title, updated_at, id, translated_from} = article.value;
-        // The original names its category in another language than the list.
-        const group = (articles.value.find(item => item.id === id) || article.value).category;
-        const more = articles.value.filter(item => item.category === group && item.id !== id).slice(0, 5);
+        const {html, headings} = rendered.value, {title, category, language, updated_at, id} = article.value;
+        const more = articles.value.filter(item => item.category === category && item.id !== id).slice(0, 5);
         const copyCode = event => {
             if (event.target.dataset?.copy !== undefined) board.copy(event.target.previousElementSibling.textContent.trim());
         };
         return [
-            h('button', {type:'button', class:'qb-back', onClick:() => open()}, boardSay('allGuides')),
+            h('button', boardOwn({type:'button', class:'qb-back', onClick:() => open()}), boardSay('allGuides')),
             h('div', {class:['qb-reader', headings.length > 2 && 'has-contents']}, [
-                h('article', {class:'qb-panel', dir:'auto'}, [
+                h('article', {class:'qb-panel', dir:'auto', lang:language}, [
                     h('h1', title),
-                    h('p', {class:'qb-muted'}, [boardSay('updated', {date:boardDate(updated_at)}), (translated_from || original.value) && h('span', {class:'qb-machine'}, [
-                        translated_from && boardSay('machine') + ' ',
-                        h('button', {type:'button', class:'qb-link', onClick:() => { original.value = !original.value; page.run(); }}, boardSay(original.value ? 'showTranslation' : 'showOriginal')),
-                    ])]),
+                    h('p', boardOwn({class:'qb-muted'}), boardSay('updated', {date:boardDate(updated_at)})),
+                    foreign(language),
                     h('div', {key:id, class:'markdown-body custom-html-style', innerHTML:html, onClick:copyCode}),
                 ]),
-                headings.length > 2 && h('nav', {'aria-label':boardSay('onPage')}, [h('h3', boardSay('onPage')), headings.map(item =>
+                headings.length > 2 && h('nav', {'aria-label':boardSay('onPage')}, [h('h3', boardOwn(), boardSay('onPage')), headings.map(item =>
                     h('button', {type:'button', key:item.id, class:{'is-sub':item.sub},
                         onClick:() => document.getElementById(item.id).scrollIntoView({behavior:'smooth'})}, item.text))]),
                 h('footer', [
-                    more.length > 0 && h('section', {class:'qb-panel'}, [h('h3', boardSay('more', {category:group})), h('ul', {class:'qb-list'}, more.map(item => row(item, false)))]),
-                    h('p', {class:'qb-muted'}, [boardSay('stuck') + ' ', h('a', {href:'#/ticket'}, boardSay('ticket'))]),
+                    more.length > 0 && h('section', {class:'qb-panel'}, [h('h3', boardSay('more', {category})), h('ul', {class:'qb-list'}, more.map(item => row(item, false)))]),
+                    h('p', boardOwn({class:'qb-muted'}), [boardSay('stuck') + ' ', h('a', {href:'#/ticket'}, boardSay('ticket'))]),
                 ]),
             ]),
         ];
     }
+    board.onMounted(() => {
+        if (boardForeign) document.querySelectorAll('aside, header').forEach(element => { if (!element.closest('.qb')) element.setAttribute('translate', 'no'); });
+    });
     return () => boardPage(page.show(() => article.value ? read() : list()));
 }});
 
-// Browsers choose the font for Chinese, Japanese and Latin text by the language of the page.
-document.documentElement.lang = boardLocale();
+// Browsers also choose the font for Chinese, Japanese and Latin text by this.
+document.documentElement.lang = boardForeign || boardLocale();
 
 const boardStyle = document.createElement('style');
 boardStyle.textContent = boardStyles;

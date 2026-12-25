@@ -3,7 +3,6 @@
 namespace Tests\Feature\Content;
 
 use App\Models\Page;
-use App\Services\Translation\TranslationService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
@@ -13,7 +12,7 @@ class PageTest extends ContentTestCase
     {
         $this->signIn(admin:true);
         $this->postJson($this->admin('/page/save'), $change + [
-            'slug' => 'terms', 'language' => 'en-US', 'title' => 'Terms', 'body' => "## Rules\n\nThe rules of {{siteName}}", 'translate' => true, 'show' => true,
+            'slug' => 'terms', 'language' => 'en-US', 'title' => 'Terms', 'body' => "## Rules\n\nThe rules of {{siteName}}", 'show' => true,
         ])->assertOk();
     }
 
@@ -34,21 +33,14 @@ class PageTest extends ContentTestCase
         $this->get('/refund')->assertNotFound();
     }
 
-    public function test_visitors_get_the_terms_in_their_language(): void
+    public function test_the_terms_declare_their_language(): void
     {
-        $this->useModel();
-        $this->fakeModel();
-        $this->publish();
-        app(TranslationService::class)->run(20);
-        $this->get('/terms?lang=ja-JP')->assertSee('THE RULES OF')->assertSee('original=1');
-        $this->get('/terms', ['Accept-Language' => 'fr, ja;q=0.8, en;q=0.5'])->assertSee('THE RULES OF')->assertSee('<html lang="ja-JP"', false);
-        $this->get('/terms?lang=ja-JP&original=1')->assertSee('The rules of')->assertDontSee('original=1');
-        $this->get('/terms?lang=ko-KR')->assertSee('The rules of')->assertSee('<html lang="ko-KR"', false);
-        $this->get('/terms?lang[]=x')->assertOk();
-
-        // An old promise must not stay in another language.
-        $this->publish(['body' => 'No refunds']);
-        $this->get('/terms?lang=ja-JP')->assertSee('No refunds')->assertDontSee('THE RULES OF');
+        // Browsers go by it when they offer a translation.
+        $this->publish(['language' => 'ja-JP', 'title' => '利用規約']);
+        $this->get('/terms', ['Accept-Language' => 'de'])->assertOk()->assertSee('<html lang="ja-JP" dir="ltr">', false);
+        $this->publish(['language' => 'fa-IR']);
+        $this->get('/terms')->assertSee('<html lang="fa-IR" dir="rtl">', false);
+        $this->postJson($this->admin('/page/save'), ['slug' => 'terms', 'language' => 'de-DE', 'title' => 'AGB', 'body' => 'Text', 'show' => true])->assertStatus(422);
     }
 
     public function test_safe_mode_also_covers_the_terms(): void
