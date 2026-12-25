@@ -13,7 +13,7 @@ return [
     'show:uy()}),Y2t={id:null,language:"zh-CN",category:"",title:"",body:"",show:!1}' =>
         'show:uy(),translate:uy()}),Y2t={id:null,get language(){return boardOwnLanguage()},category:"",title:"",body:"",show:!1,translate:!0}',
     'r("form.description","发布或编辑知识库文章，支持多语言和 Markdown 格式。")' =>
-        'boardText("用户可在使用文档中看到已显示的文章。","Members find the articles that are shown under Knowledge.","Участники видят включённые статьи в разделе документации.")',
+        'boardText("用户可在使用文档中看到已显示的文章。","Members find the articles that are shown under Knowledge.","Пользователи видят включённые статьи в разделе документации.")',
     'Q.jsxs("div",{className:"grid gap-4 md:grid-cols-2",children:[Q.jsx($y,{control:a.control,name:"language"' =>
         'Q.jsxs("div",{className:"grid gap-4 md:grid-cols-3",children:[Q.jsx($y,{control:a.control,name:"translate",render:({field:e})=>Q.jsx(BoardTranslateSwitch,{value:e.value,onChange:e.onChange})}),Q.jsx($y,{control:a.control,name:"language"',
     'children:r("form.language")' => 'children:boardText("原文语言","Written in","Язык статьи")',

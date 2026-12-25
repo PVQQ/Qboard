@@ -45,7 +45,7 @@ function BoardTranslationSettings({onSaved = () => {}, label}) {
     const set = part => setForm(last => ({...last, ...part}));
     H.useEffect(() => {
         if (!open) return setForm(null);
-        boardTranslation.settings().then(data => setForm({...data, provider:data.provider || '', endpoint:data.endpoint || '', model:data.model || '', key:''}), () => setOpen(false));
+        boardTranslation.settings().then(data => setForm({...data, saved:data.provider, address:data.endpoint || '', provider:data.provider || '', endpoint:data.endpoint || '', model:data.model || '', key:''}), () => setOpen(false));
     }, [open]);
     const [busy, save] = useBoardAction(async () => {
         const {provider, key, endpoint, model, languages} = form, own = provider === 'openai';
@@ -66,14 +66,14 @@ function BoardTranslationSettings({onSaved = () => {}, label}) {
         form.problem && el('p', {key:'problem', className:'rounded-md border border-destructive p-3'}, form.problem),
         form.waiting > 0 && !form.problem && el('p', {key:'waiting', className:'text-muted-foreground'}, boardText(`还有 ${form.waiting} 项译文等待处理。`, `${form.waiting} translations are waiting.`, `Переводов в очереди: ${form.waiting}.`)),
         el(BoardField, {key:'provider', label:boardText('翻译服务', 'Service', 'Сервис'), hint:form.provider && boardText('文章内容会发送给该服务，费用由服务商向你收取。', 'It receives your articles, and bills you for the translated text.', 'Он получает тексты статей и выставляет вам счёт за перевод.')},
-            el(BoardSelect, {value:form.provider, onChange:provider => set({provider, key:'', has_key:false}), options:[
+            el(BoardSelect, {value:form.provider, onChange:provider => set({provider, key:''}), options:[
                 ['', boardText('不使用自动翻译', 'No automatic translation', 'Без автоперевода')], ['deepl', 'DeepL'], ['google', 'Google Cloud Translation'],
                 ['openai', boardText('兼容 OpenAI 接口的 AI 模型', 'AI model with an OpenAI-compatible API', 'ИИ-модель с API, совместимым с OpenAI')]]})),
         form.provider === 'openai' && el(BoardField, {key:'endpoint', label:boardText('接口地址', 'API address', 'Адрес API'), hint:boardText('留空则使用 https://api.openai.com/v1', 'Empty means https://api.openai.com/v1', 'Пусто — https://api.openai.com/v1')},
             el(u8e, {value:form.endpoint, placeholder:'https://api.openai.com/v1', onChange:event => set({endpoint:event.target.value})})),
         form.provider === 'openai' && el(BoardField, {key:'model', label:boardText('模型名称', 'Model', 'Модель')},
             el(u8e, {value:form.model, onChange:event => set({model:event.target.value})})),
-        form.provider && el(BoardField, {key:'key', label:boardText('API 密钥', 'API key', 'Ключ API'), hint:form.has_key && boardText('已保存。留空则继续使用原密钥。', 'A key is saved. Leave this empty to keep it.', 'Ключ сохранён. Оставьте поле пустым, чтобы не менять его.')},
+        form.provider && el(BoardField, {key:'key', label:boardText('API 密钥', 'API key', 'Ключ API'), hint:form.has_key && form.provider === form.saved && form.endpoint.trim().replace(/\/+$/, '') === form.address && boardText('已保存。留空则继续使用原密钥。', 'A key is saved. Leave this empty to keep it.', 'Ключ сохранён. Оставьте поле пустым, чтобы не менять его.')},
             el(u8e, {type:'password', autoComplete:'new-password', value:form.key, onChange:event => set({key:event.target.value})})),
         form.provider && el('fieldset', {key:'languages', className:'space-y-2'},
             el('legend', {className:'text-sm font-medium'}, boardText('翻译为', 'Translate into', 'Переводить на')),
@@ -127,17 +127,20 @@ function BoardTranslations({type, item, variables, membersOnly}) {
         settings.problem && el('p', {className:'text-xs text-destructive'}, settings.problem),
         rows.length ? el('ul', {className:'divide-y rounded-md border'}, rows.map(row => el('li', {key:row.language, className:'flex flex-wrap items-center gap-2 px-3 py-2'},
             el('span', {style:{minWidth:'5.5rem'}}, boardLanguages[row.language] || row.language),
-            el('span', {className:'flex-1 text-xs text-muted-foreground'}, state(row)),
+            el('span', {className:'flex-1 text-xs text-muted-foreground'}, state(row),
+                row.title != null && !row.shown && boardText('。用户目前看到的是原文。', '. Members see the original for now.', '. Пока пользователи видят оригинал.')),
             row.title != null && el(Lf, {type:'button', variant:'ghost', size:'sm', className:'h-7 text-xs', onClick:() => setEditing(row)}, boardText('查看并修改', 'View and edit', 'Открыть')),
             settings.provider && (row.edited || row.failed > 0 || (settings.problem && !row.current)) && el(Lf, {type:'button', variant:'ghost', size:'sm', className:'h-7 text-xs', disabled:busy,
                 onClick:() => (!row.edited || window.confirm(boardText('重新翻译会覆盖你的修改，确定吗？', 'A new translation replaces your changes. Go on?', 'Новый перевод заменит ваши правки. Продолжить?'))) && renew(row.language)},
                 boardText('重新翻译', 'Translate again', 'Перевести заново')))))
-            : el('p', {className:'text-xs text-muted-foreground'}, boardText('尚未设置翻译服务，其他语言的用户会看到原文。', 'Translation is not set up. Members with other languages see the original.', 'Перевод не настроен. Участники с другим языком видят оригинал.')),
+            : el('p', {className:'text-xs text-muted-foreground'}, boardText('尚未设置翻译服务，其他语言的用户会看到原文。', 'Translation is not set up. Members with other languages see the original.', 'Перевод не настроен. Пользователи с другим языком видят оригинал.')),
         editing && el(BoardTranslationForm, {type, item, variables, membersOnly, row:editing, onClose:saved => { setEditing(null); if (saved) load(); }}));
 }
 function BoardTranslationForm({type, item, row, variables, membersOnly, onClose}) {
     const el = H.createElement, render = H.useMemo(() => new d1t({html:true}), []);
     const [title, setTitle] = H.useState(row.title), [body, setBody] = H.useState(row.body), [group, setGroup] = H.useState(null);
+    // The editor shows the HTML of the service as text. That alone is no change.
+    const shown = H.useRef(null);
     H.useEffect(() => {
         if (type === 'article') boardTranslation.fetch('category', item).then(rows => {
             const name = rows.find(({language}) => language === row.language)?.title;
@@ -146,12 +149,17 @@ function BoardTranslationForm({type, item, row, variables, membersOnly, onClose}
     }, []);
     const [busy, save] = useBoardAction(async () => {
         if (group && group.name !== group.saved) await boardTranslation.save({type:'category', item, language:row.language, title:group.name});
-        if (title !== row.title || body !== row.body) await boardTranslation.save({type, item, language:row.language, title, body});
+        const changed = body !== row.body && body !== shown.current;
+        // Saving an edited translation again says that it still fits.
+        if (title !== row.title || changed || (row.edited && !row.current)) {
+            await boardTranslation.save({type, item, language:row.language, title, body:changed ? body : row.body});
+        }
         gE.success(boardText('译文已保存。', 'The translation is saved.', 'Перевод сохранён.'));
         onClose(true);
     });
     return el(BoardDialog, {open:true, wide:true, onOpenChange:open => { if (!open) onClose(false); }, title:boardLanguages[row.language] || row.language,
-        text:boardText('保存修改后，该译文不再自动更新，直到你选择重新翻译。', 'After a change, this translation stays as you saved it until you have it translated again.', 'После правки перевод не обновляется сам, пока вы не запустите его заново.'),
+        text:row.edited && !row.current ? boardText('原文已有变动。请核对译文后保存。', 'The original has changed. Check this translation and save it.', 'Оригинал изменился. Проверьте перевод и сохраните его.')
+            : boardText('保存修改后，该译文不再自动更新，直到你选择重新翻译。', 'After a change, this translation stays as you saved it until you have it translated again.', 'После правки перевод не обновляется сам, пока вы не запустите его заново.'),
         footer:el('div', {className:'flex w-full justify-end gap-3'},
             el(Lf, {type:'button', variant:'ghost', className:'h-8', onClick:() => onClose(false)}, boardText('取消', 'Cancel', 'Отмена')),
             el(Lf, {type:'button', className:'h-8', disabled:busy, onClick:save}, boardText('保存译文', 'Save translation', 'Сохранить перевод'))),
@@ -160,7 +168,7 @@ function BoardTranslationForm({type, item, row, variables, membersOnly, onClose}
             el(BoardField, {label:boardText('标题', 'Title', 'Заголовок')}, el(u8e, {value:title, onChange:event => setTitle(event.target.value)})),
             group && el(BoardField, {label:boardText('分类（对该分类的所有文章生效）', 'Category, for all of its articles', 'Категория, для всех её статей')},
                 el(u8e, {value:group.name, onChange:event => setGroup({...group, name:event.target.value})}))),
-        el(BoardEditor, {value:body, onChange:setBody, render:text => render.render(text), label:boardText('内容', 'Text', 'Текст'), asText:!row.edited, variables, membersOnly}));
+        el(BoardEditor, {value:body, onChange:setBody, render:text => render.render(text), label:boardText('内容', 'Text', 'Текст'), onText:row.edited ? null : text => { shown.current = text; }, variables, membersOnly}));
 }
 
 /** The article form. */
@@ -169,7 +177,7 @@ function BoardTranslateSwitch({value, onChange}) {
     return el('div', {className:'space-y-2'},
         el('label', {className:'flex items-center gap-2 text-sm', style:{minHeight:'2.25rem'}}, el(oZt, {checked:value, onCheckedChange:onChange}), boardText('在所有语言中显示', 'Show in every language', 'Показывать на всех языках')),
         el('p', {className:'text-xs text-muted-foreground'}, value ? boardText('只需写这一篇，保存后自动翻译。', 'You write one article. It is translated when you save it.', 'Одна статья для всех. Перевод делается при сохранении.')
-            : boardText('仅使用该语言的用户会看到。', 'Only members who use its language see it.', 'Её видят только участники с этим языком.')));
+            : boardText('仅使用该语言的用户会看到。', 'Only members who use its language see it.', 'Её видят только пользователи с этим языком.')));
 }
 function BoardArticleTranslations({form}) {
     const [id, translate] = form.watch(['id', 'translate']);

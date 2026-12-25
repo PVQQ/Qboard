@@ -12,6 +12,13 @@ use Illuminate\Support\Facades\Queue;
 
 class TranslationTest extends ContentTestCase
 {
+    /** Without a queue, nothing is translated while an article is saved. */
+    private function fakeQueue(): void
+    {
+        config(['queue.default' => 'redis']);
+        Queue::fake();
+    }
+
     private function translate(): bool
     {
         return app(TranslationService::class)->run(20);
@@ -34,19 +41,19 @@ class TranslationTest extends ContentTestCase
 
             |Device|![](/a.png)|
             |-|-|
-            |Phone|1|
+            |Phone 5~10 GB, 100~200 GB|1|
 
             <div class="box">Text <button onclick="copy('{{subscribeUrl}}')">Copy</button></div>
             MD);
         $parts = $document->parts();
         $this->assertSame([
             'Use <span id="1" translate="no">apt</span> on <a id="2">this page</a> for <span id="3" translate="no">{{siteName}}</span>.',
-            'Device', 'Phone', 'Text', 'Copy',
+            'Device', 'Phone 5~10 GB, 100~200 GB', 'Text', 'Copy',
         ], $parts);
 
         [$html, $failed] = $document->translate(array_combine($parts, [
             // In another order, without the attribute, and with something that must not get into the page.
-            '<a id="2" href="javascript:x">その頁</a>で<span id="3">x</span>の<span id="1">y</span>&lt;b&gt;<script>alert(1)</script>', '機器', '電話', '文', '写す',
+            '<a id="2" href="javascript:x">その頁</a>で<span id="3">x</span>の<span id="1">y</span>&lt;b&gt;<script>alert(1)</script>', "機\r\n\r\n器", '電話', '文', '写す',
         ]));
         $this->assertSame(0, $failed);
         $this->assertStringContainsString('<p><a href="https://example.com/?u={{subscribeUrl}}">その頁</a>で{{siteName}}の<code>apt</code>&lt;b&gt;', $html);
@@ -54,7 +61,7 @@ class TranslationTest extends ContentTestCase
         $this->assertStringContainsString("<!--access start-->\n<pre><code>first: {{subscribeUrl}}\n&#10;second\n</code></pre>\n<!--access end-->", $html);
         $this->assertStringContainsString("<button onclick=\"copy('{{subscribeUrl}}')\">写す</button>", $html);
         // An empty line would end the HTML for the Markdown reader of the theme.
-        $this->assertDoesNotMatchRegularExpression('/\n\s*\n/', $html);
+        $this->assertDoesNotMatchRegularExpression('/\R\s*\R/', $html);
     }
 
     public function test_a_part_stays_as_it_is_when_its_translation_loses_something(): void
@@ -119,27 +126,36 @@ class TranslationTest extends ContentTestCase
         $edit = ['type' => 'article', 'item' => $article->id, 'language' => 'ja-JP', 'title' => 'Mine', 'body' => 'Free secret'];
         $this->postJson($this->admin('/translation/save'), $edit)->assertStatus(422);
         $this->postJson($this->admin('/translation/save'), ['body' => 'Mine <!--access start-->x<!--access end-->'] + $edit)->assertOk();
+        $this->assertSame('Mine', $this->read($article, 'language=ja-JP')['title']);
         $article->update(['title' => 'Changed']);
+        // Without looking, nobody knows whether the edited text still hides the right part.
+        $this->assertSame('Changed', $this->read($article, 'language=ja-JP')['title']);
+
+        $article->update(['body' => 'Free']);
+        $this->postJson($this->admin('/translation/save'), $edit)->assertOk();
+        $article->update(['title' => 'Changed again']);
         $this->translate();
         $this->assertSame('Mine', $this->read($article, 'language=ja-JP')['title']);
         $this->assertNull($this->read($article, 'language=ja-JP')['translated_from']);
         $url = $this->admin("/translation/fetch?type=article&item=$article->id");
         $this->getJson($url)->assertJsonPath('data.0.edited', true)->assertJsonPath('data.0.current', false);
 
-        Queue::fake();
+        $this->fakeQueue();
         $this->postJson($this->admin('/translation/renew'), $edit)->assertOk();
         Queue::assertPushed(TranslateJob::class);
+        // It stays until the new one is there.
+        $this->assertSame('Mine', $this->read($article, 'language=ja-JP')['title']);
         $this->translate();
-        $this->getJson($url)->assertJsonPath('data.0.title', 'CHANGED')->assertJsonPath('data.0.current', true);
+        $this->getJson($url)->assertJsonPath('data.0.title', 'CHANGED AGAIN')->assertJsonPath('data.0.current', true);
     }
 
     public function test_an_older_translation_does_not_show_what_is_now_for_members_only(): void
     {
         $this->useModel();
         $this->fakeModel();
-        $article = $this->article(['body' => 'The password is x']);
+        $article = $this->article(['body' => "The password is x\n\n<!--access start-->\n\nMore\n\n<!--access end-->"]);
         $this->translate();
-        $article->update(['body' => "<!--access start-->\n\nThe password is x\n\n<!--access end-->"]);
+        $article->update(['body' => "Text\n\n<!--access start-->\n\nThe password is x\n\n<!--access end-->"]);
         $this->signIn();
         foreach ([1, 2] as $_) {
             $this->assertStringNotContainsStringIgnoringCase('password', $this->read($article, 'language=ja-JP')['body']);
@@ -180,7 +196,7 @@ class TranslationTest extends ContentTestCase
         $this->assertStringContainsString('Bad key', $settings->json('data.problem'));
         $this->assertStringNotContainsString('"key"', $settings->content());
 
-        Queue::fake();
+        $this->fakeQueue();
         $refused = false;
         // The key of one service must not go to another one.
         $form = ['provider' => 'google', 'languages' => ['ja-JP', 'fa-IR']];
@@ -189,6 +205,42 @@ class TranslationTest extends ContentTestCase
         $this->postJson($this->admin('/translation/settings'), $form + ['key' => 'new'])->assertOk();
         $this->getJson($this->admin('/translation/settings'))->assertJsonPath('data.problem', null)->assertJsonPath('data.languages', ['ja-JP', 'fa-IR']);
         Queue::assertPushed(TranslateJob::class);
+    }
+
+    public function test_one_refused_text_does_not_hold_up_the_others(): void
+    {
+        $this->useModel();
+        $this->article(['title' => 'Bad', 'body' => 'Refuse me']);
+        $this->article(['title' => 'Good', 'body' => 'Fine']);
+        Http::fake(['*' => function (Request $request) {
+            $parts = json_decode($request['messages'][1]['content'], true);
+            if (in_array('Refuse me', $parts, true)) {
+                return Http::response(['error' => ['message' => 'Not allowed']], 400);
+            }
+
+            // The keys can come back in any order.
+            return Http::response(['choices' => [['message' => ['content' => json_encode(array_reverse(array_map(strrev(...), $parts), true), JSON_FORCE_OBJECT)]]]]);
+        }]);
+        $this->assertFalse($this->translate());
+        $rows = Translation::where('type', 'article')->get()->sortBy(fn (Translation $row) => (int) $row->item)->values();
+        $this->assertSame(["<div>\n<p>Refuse me</p>\n</div>", "<div>\n<p>eniF</p>\n</div>"], $rows->pluck('fields.body')->all());
+        $this->assertSame(['daB', 'dooG'], $rows->pluck('fields.title')->all());
+        $this->assertSame([1, 0], $rows->pluck('failed')->all());
+        $this->assertSame([], app(TranslationService::class)->pending());
+    }
+
+    public function test_a_changed_address_needs_the_key_again(): void
+    {
+        $this->useModel();
+        admin_setting(['translation_endpoint' => 'https://one.example.test/v1']);
+        Http::fake(['*' => Http::response(['choices' => [['message' => ['content' => '{"0":"x"}']]]])]);
+        $this->signIn(admin:true);
+        $form = ['provider' => 'openai', 'model' => 'm', 'languages' => ['ja-JP']];
+        $this->postJson($this->admin('/translation/settings'), $form + ['endpoint' => 'https://two.example.test/v1'])->assertStatus(422);
+        Http::assertNothingSent();
+        $this->postJson($this->admin('/translation/settings'), $form + ['endpoint' => 'https://one.example.test/v1/'])->assertOk();
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'Bearer key'));
+        $this->postJson($this->admin('/translation/settings'), ['languages' => []] + $form)->assertStatus(422)->assertJsonPath('message', '请至少选择一种语言。');
     }
 
     public function test_the_requests_of_deepl_and_google(): void

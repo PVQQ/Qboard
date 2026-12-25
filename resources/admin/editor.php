@@ -14,7 +14,7 @@ return [
         'Q.jsx(BoardEditor,{value:e.value,onChange:e.onChange,render:e=>u.render(e),label:c("plan.form.content.label"),height:320,plan:!0,variables:BoardPlanVariables()})',
     // This text was missing in the other languages.
     'r("form.description","发布或编辑系统公告，支持 Markdown 格式。")' =>
-        'boardText("公告会显示在用户的仪表盘上。","Members see announcements on their dashboard.","Участники видят объявления на главной странице.")',
+        'boardText("公告会显示在用户的仪表盘上。","Members see announcements on their dashboard.","Пользователи видят объявления на главной странице.")',
     // The editor shows the result, so the plan form needs no preview.
     ',Q.jsxs(Lf,{variant:"outline",size:"sm",className:"h-8",type:"button",onClick:()=>l(!a),children:[a?Q.jsx(Vat,{className:"mr-2 h-3.5 w-3.5"}):Q.jsx(Wat,{className:"mr-2 h-3.5 w-3.5"}),c(a?"plan.form.content.preview_button.hide":"plan.form.content.preview_button.show")]})' => '',
 ];

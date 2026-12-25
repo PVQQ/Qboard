@@ -23,9 +23,11 @@ final class ThemePages
         foreach (self::PAGES as $old => $new) {
             $patches["Promise.resolve().then((()=>$old))"] = "Promise.resolve().then((()=>$new))";
         }
-        // The sign-up page only had one address, without a language.
+        // The sign-up page only knew the terms, without a language.
         $consent = 'return"<div>"+jf.global.tc(\'我已阅读并同意 <a target="_blank" href="{url}">服务条款</a>\',{url:t})+"</div>"';
         $patches['e.tos_url;' . $consent] = 'e.policies;return"<div>"+boardConsent(t)+"</div>"';
+        $patches['n.tos_url&&(u.value=!1)'] = 'boardConsent(n.policies)&&(u.value=!1)';
+        $patches['["register"].includes($.value)&&(null==(m=x.value)?void 0:m.tos_url)'] = '["register"].includes($.value)&&x.value&&boardConsent(x.value.policies)';
         // With the trailing space no translation matches.
         $patches['e.$t("余额支付 ")'] = 'e.$t("余额支付")+"："';
 

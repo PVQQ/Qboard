@@ -42,7 +42,7 @@ final class TranslationEngine
 
     /**
      * @param list<string> $parts HTML
-     * @return list<string>|null null when the answer cannot be used
+     * @return list<string>|null null when the service cannot do these parts, or gave an answer that cannot be used
      * @throws TranslationFailed when the service cannot be used
      */
     public function translate(array $parts, string $from, string $to): ?array
@@ -53,8 +53,12 @@ final class TranslationEngine
                 'google' => $this->google($parts, $from, $to),
                 'openai' => $this->openai($parts, $from, $to),
             };
-        } catch (ConnectionException) {
-            throw new TranslationFailed(__('The translation service did not answer.'));
+        } catch (ConnectionException $e) {
+            // A slow model may manage a smaller request.
+            if (count($parts) > 1 && str_contains($e->getMessage(), 'Operation timed out')) {
+                return null;
+            }
+            throw new TranslationFailed('The translation service did not answer.');
         }
 
         return count($answer) === count($parts) ? $answer : null;
@@ -107,7 +111,8 @@ final class TranslationEngine
         $start = strpos($text, '{');
         $found = $start === false ? null : json_decode(substr($text, $start, strrpos($text, '}') - $start + 1), true);
 
-        return is_array($found) ? array_values(array_filter(array_intersect_key($found, $parts), is_string(...))) : [];
+        // The keys decide, since the order can change.
+        return array_values(array_filter(array_map(static fn (int $key) => $found[$key] ?? null, array_keys($parts)), is_string(...)));
     }
 
     private function code(string $language, ?string $usual = null): string
@@ -126,12 +131,16 @@ final class TranslationEngine
         if ($answer->successful()) {
             return $answer;
         }
+        // It does not accept this text. The others may be fine.
+        if (in_array($answer->status(), [400, 413, 422], true)) {
+            return $answer;
+        }
         $reason = $answer->json('error.message') ?? $answer->json('message') ?? '';
         throw new TranslationFailed(match ($answer->status()) {
-            401, 403 => __('The translation service did not accept the key.'),
+            401, 403 => 'The translation service did not accept the key.',
             // DeepL answers 456 when the plan is used up.
-            429, 456 => __('The limit of the translation service is reached.'),
-            default => __('The translation service answered with error :status.', ['status' => $answer->status()]),
-        } . (is_string($reason) && $reason !== '' ? ' ' . mb_substr($reason, 0, 200) : ''));
+            429, 456 => 'The limit of the translation service is reached.',
+            default => 'The translation service answered with error :status.',
+        }, ['status' => $answer->status()], is_string($reason) ? mb_substr($reason, 0, 200) : '');
     }
 }

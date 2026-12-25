@@ -4,6 +4,7 @@ const admin = require('./admin-page.cjs');
 const article = {id:5, title:'First steps', category:'Start', language:'en-US', body:'Hello', show:true, translate:true, updated_at:1766600000};
 const languages = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'vi-VN', 'fa-IR', 'ru-RU'];
 const settings = {provider:null, has_key:false, endpoint:null, model:null, languages, every_language:languages, problem:null, waiting:0, separate:{'en-US':3, 'zh-CN':2}};
+const styled = '<div>\n<p>글</p>\n<p style="color:red">색 <input value="{{subscribeUrl}}"></p>\n</div>';
 const pages = {};
 const sent = [];
 
@@ -22,8 +23,9 @@ const sent = [];
         if (path.endsWith('/page/fetch')) return {pages, terms_address:null};
         if (path.endsWith('/translation/fetch')) return !settings.provider ? [] : type === 'category'
             ? [{language:'zh-CN', title:'开始', body:null, edited:false, current:true, failed:0}]
-            : [{language:'zh-CN', title:'第一步', body:'<div>\n<p>你好 <a href="/a">链接</a></p>\n<pre><code>x\n</code></pre>\n</div>', edited:false, current:true, failed:2},
-                {language:'ja-JP', title:'最初', body:'こんにちは', edited:true, current:false, failed:0}];
+            : [{language:'zh-CN', title:'第一步', body:'<div>\n<p>你好 <a href="/a">链接</a></p>\n<pre><code>x\n</code></pre>\n</div>', edited:false, current:true, failed:2, shown:true},
+                {language:'ko-KR', title:'제목', body:styled, edited:false, current:true, failed:0, shown:true},
+                {language:'ja-JP', title:'最初', body:'こんにちは', edited:true, current:false, failed:0, shown:false}];
     }, async page => {
         const dialog = page.getByRole('dialog').last();
         const button = name => dialog.getByRole('button', {name, exact:true});
@@ -59,6 +61,18 @@ const sent = [];
             // The HTML of the service became Markdown.
             ['translation/save', {type:'article', item:'5', language:'zh-CN', title:'第一步', body:'你好 [链接](/a)。\n\n```\nx\n```\n'}],
         ]);
+        // A new title alone leaves the text as the service gave it, and what has a look of its own is still HTML.
+        await row('한국어').getByRole('button', {name:'查看并修改'}).click();
+        await dialog.locator('.be-html').getByText('색').waitFor();
+        await dialog.locator('.ProseMirror > p').getByText('글').waitFor();
+        await dialog.getByLabel('标题').fill('새 제목');
+        await last('保存译文');
+        assert.deepEqual(sent.at(-1), ['translation/save', {type:'article', item:'5', language:'ko-KR', title:'새 제목', body:styled}]);
+        // Saving an outdated edit again without a change confirms it.
+        await row('日本語').getByText('用户目前看到的是原文').waitFor();
+        await row('日本語').getByRole('button', {name:'查看并修改'}).click();
+        await last('保存译文');
+        assert.equal(sent.at(-1)[1].language, 'ja-JP');
         await button('提交').click();
         await page.waitForTimeout(300);
         assert.equal(sent.at(-1)[1].translate, true);

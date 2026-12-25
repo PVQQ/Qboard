@@ -29,14 +29,19 @@ function boardFeatures(text) {
         return null;
     }
 }
-/** The same list from "- Fast" and "- ~~Slow~~", or null when there is anything else in the text. */
+/** The same list from "- Fast" and "- ~~Slow~~", or null when there is anything else in the text. The list has no bold text or links. */
 function boardListFeatures(text) {
     const lines = text.split('\n').filter(line => line.trim()), items = lines.map(line => line.match(/^[-*+] +(~~)?(.*?)\1?\s*$/));
-    return items.every(Boolean) ? items.map(([, missing, feature]) => ({feature, support:!missing})) : null;
+    const plain = feature => !/[\\`*_[\]<>~&]|https?:/.test(feature.replace(/\\[!-/:-@[-`{-~]/g, ''));
+    return items.every(item => item && plain(item[2])) ? items.map(([, missing, feature]) => ({feature:feature.replace(/\\([!-/:-@[-`{-~])/g, '$1'), support:!missing})) : null;
+}
+function boardFeatureLine({feature, support}) {
+    const text = feature.replace(/[\\`*_[\]<>~&]/g, '\\$&');
+    return support ? '- ' + text : '- ~~' + text + '~~';
 }
 function BoardFeatureList({text, onChange, height}) {
     const el = H.createElement, box = H.useRef(null);
-    const items = boardFeatures(text) || [], set = next => onChange(JSON.stringify(next));
+    const items = boardFeatures(text) || [], set = next => onChange(next.length ? JSON.stringify(next) : '');
     const change = (index, part) => set(items.map((item, at) => at === index ? {...item, ...part} : item));
     const add = () => { set([...items, {feature:'', support:true}]); setTimeout(() => [...box.current.querySelectorAll('input[type=text]')].pop()?.focus()); };
     const move = (index, by) => { const next = [...items]; next.splice(index + by, 0, ...next.splice(index, 1)); set(next); };
@@ -57,9 +62,9 @@ function BoardFeatureList({text, onChange, height}) {
 /**
  * Edits Markdown the way it will look, or as code.
  * variables: [[text, label]] that can be put into the text. membersOnly: offers a part for members with a subscription.
- * asText: turns HTML into text at the start, for a translation that nobody has edited yet.
+ * onText: turns HTML that has no look of its own into text at the start, and gets the result.
  */
-function BoardEditor({value, onChange, render, label, height = 420, plan = false, variables = [], membersOnly = false, asText = false}) {
+function BoardEditor({value, onChange, render, label, height = 420, plan = false, variables = [], membersOnly = false, onText = null}) {
     const el = H.createElement, text = value || '';
     const root = H.useRef(null), code = H.useRef(null), editor = H.useRef(null), own = H.useRef(text), change = H.useRef(null);
     const usual = content => plan && boardFeatures(content) ? 'list' : 'visual';
@@ -79,12 +84,16 @@ function BoardEditor({value, onChange, render, label, height = 420, plan = false
         const report = () => { if (!closed && made) setState({ready:true, html:made.hasHtml()}); };
         setState({});
         boardLoadEditor().then(({createEditor}) => !closed && createEditor(root.current, {
-            value:own.current, language:Ry.language, label, render, upload:boardUpload,
+            value:own.current, language:Ry.language, label, render, upload:boardUpload, fail:message => gE.error(message),
             onChange:next => { if (!closed) { change.current(next); report(); } },
         })).then(result => {
             if (closed) return result && result.destroy();
             editor.current = made = result;
-            if (asText && made.hasHtml()) made.makeEditable();
+            if (onText && made.hasHtml()) {
+                made.makeEditable(true);
+                made.flush();
+                onText(own.current);
+            }
             report();
         }).catch(error => {
             console.error(error);
@@ -101,10 +110,8 @@ function BoardEditor({value, onChange, render, label, height = 420, plan = false
         if (mode === view.mode) return;
         if (editor.current) editor.current.flush();
         const features = plan && boardFeatures(own.current);
-        if (mode === 'list' && !features) change.current(JSON.stringify(boardListFeatures(own.current)));
-        if (mode === 'visual' && features) {
-            change.current(features.map(({feature, support}) => support ? '- ' + feature : '- ~~' + feature + '~~').join('\n'));
-        }
+        if (mode === 'list' && !features && own.current) change.current(JSON.stringify(boardListFeatures(own.current)));
+        if (mode === 'visual' && features) change.current(features.filter(item => item.feature.trim()).map(boardFeatureLine).join('\n'));
         setView({mode});
     }
     function insert(name) {
@@ -127,7 +134,7 @@ function BoardEditor({value, onChange, render, label, height = 420, plan = false
                 className:'h-7 rounded-md border border-input bg-background px-2 text-xs', style:{width:'9rem'}, value:'', disabled:view.mode === 'visual' && !state.ready,
                 'aria-label':boardText('插入', 'Insert', 'Вставить'), onChange:event => insert(event.target.value)},
                 el('option', {value:'', disabled:true}, boardText('插入…', 'Insert…', 'Вставить…')),
-                membersOnly && el('option', {value:'members'}, boardText('仅有效订阅用户可见的内容', 'Part for members with a subscription', 'Часть для участников с подпиской')),
+                membersOnly && el('option', {value:'members'}, boardText('仅有效订阅用户可见的内容', 'Part for members with a subscription', 'Часть для пользователей с подпиской')),
                 variables.map(([name, title]) => el('option', {key:name, value:name}, title)))),
         state.html && view.mode === 'visual' && el('div', {className:'flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-3 py-1.5 text-xs text-muted-foreground'},
             boardText('部分内容是 HTML。转为文本后即可直接编辑，文字、链接、图片和表格会保留，颜色和布局会丢失。',
@@ -158,6 +165,6 @@ function BoardPlanVariables() {
         ['{{transfer}}', boardText('流量（GB）', 'Data in GB', 'Трафик в ГБ')],
         ['{{speed}}', boardText('限速', 'Speed limit', 'Скорость')],
         ['{{devices}}', boardText('设备数', 'Devices', 'Устройства')],
-        ['{{reset_method}}', boardText('流量重置方式', 'When the data starts again', 'Когда трафик обнуляется')],
+        ['{{reset_method}}', boardText('流量重置方式', 'How often data resets', 'Как часто обнуляется трафик')],
     ];
 }

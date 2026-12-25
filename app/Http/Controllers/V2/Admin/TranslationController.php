@@ -50,6 +50,7 @@ class TranslationController extends Controller
 
     public function saveSettings(Request $request)
     {
+        $request->merge(['endpoint' => rtrim((string) $request->input('endpoint'), '/') ?: null]);
         $data = $request->validate([
             'provider' => ['nullable', Rule::in(TranslationEngine::PROVIDERS)],
             'key' => 'nullable|string|max:500',
@@ -57,6 +58,10 @@ class TranslationController extends Controller
             'model' => 'nullable|required_if:provider,openai|string|max:200',
             'languages' => 'required_with:provider|array',
             'languages.*' => Rule::in(TranslationService::LANGUAGES),
+        ], [
+            'endpoint.*' => __('Enter the API address with http:// or https://.'),
+            'model.*' => __('Enter the name of the model.'),
+            'languages.*' => __('Choose at least one language.'),
         ]);
         $provider = $data['provider'] ?? null;
         if (!$provider) {
@@ -65,10 +70,14 @@ class TranslationController extends Controller
             return $this->success(true);
         }
 
-        $same = admin_setting('translation_provider') === $provider
-            && (string) admin_setting('translation_endpoint') === (string) ($data['endpoint'] ?? '');
+        $saved = admin_setting('translation_provider') === $provider ? (string) admin_setting('translation_key') : '';
+        $moved = (string) admin_setting('translation_endpoint') !== (string) ($data['endpoint'] ?? '');
+        $key = $data['key'] ?? $saved;
         // The page never gets the key. A new address must not get the old one either.
-        $key = $data['key'] ?? ($same ? (string) admin_setting('translation_key') : '');
+        if (empty($data['key']) && $saved !== '' && $moved) {
+            throw new ApiException(__('Enter the key for the new address. If it needs none, enter any text.'), 422);
+        }
+        // Only a model on a server of one's own can do without a key.
         if ($key === '' && !($provider === 'openai' && !empty($data['endpoint']))) {
             throw new ApiException(__('Enter the key of the translation service.'), 422);
         }
@@ -76,7 +85,7 @@ class TranslationController extends Controller
             $answer = (new TranslationEngine($provider, $key, $data['endpoint'] ?? '', $data['model'] ?? ''))
                 ->translate(['Hello, <b id="1">world</b>!'], 'en-US', 'ja-JP');
         } catch (TranslationFailed $e) {
-            throw new ApiException($e->getMessage(), 422);
+            throw new ApiException(TranslationFailed::text($e->getMessage(), $e->values, $e->detail), 422);
         }
         if (!$answer) {
             throw new ApiException(__('The translation service gave an answer that cannot be used. Try another model.'), 422);
@@ -112,6 +121,7 @@ class TranslationController extends Controller
                 'edited' => (bool) $row?->edited,
                 'current' => $row?->source_hash === $source->hash(),
                 'failed' => $row?->failed ?? 0,
+                'shown' => $row && $this->translations->isShown($source, $row),
             ];
         }, array_filter($languages, static fn (string $language) => $language !== $source->language))));
     }
@@ -139,14 +149,14 @@ class TranslationController extends Controller
         return $this->success(true);
     }
 
-    /** Starts a new translation. One that is only outdated stays until the new one is there. */
+    /** Starts a new translation. The last one stays until the new one is there. */
     public function renew(Request $request)
     {
         $source = $this->source($request);
         $request->validate(['language' => ['required', Rule::in(TranslationService::LANGUAGES)]]);
         Translation::query()->where('type', $source->type)->where('item', $source->item)
             ->where('language', $request->input('language'))
-            ->where(fn ($query) => $query->where('edited', true)->orWhere('source_hash', $source->hash()))->delete();
+            ->update(['edited' => false, 'segments' => null, 'source_hash' => null, 'failed' => 0]);
         $this->translations->forgetProblem();
         $this->translations->start();
 

@@ -87,7 +87,7 @@ Route::get('/{slug}', [\App\Http\Controllers\PageController::class, 'show'])
     ->middleware(\App\Http\Middleware\SafeMode::class);
 
 Route::get('/media/{name}', [\App\Http\Controllers\V2\Admin\MediaController::class, 'show'])
-    ->where('name', '[0-9a-f]{32}\.(png|jpg|webp|gif)');
+    ->where('name', '[0-9a-f]{32}');
 
 Route::get('/' . (admin_setting('subscribe_path', 's')) . '/{token}', [\App\Http\Controllers\V1\Client\ClientController::class, 'subscribe'])
     ->middleware('client')

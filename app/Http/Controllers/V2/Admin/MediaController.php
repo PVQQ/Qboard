@@ -15,7 +15,8 @@ class MediaController extends Controller
             'file.*' => __('Choose a PNG, JPEG, WebP or GIF picture of up to 5 MB'),
         ]);
         $file = $request->file('file');
-        $name = substr(hash_file('sha256', $file->getRealPath()), 0, 32) . '.' . $file->extension();
+        // Without an ending, since some web servers look for "*.png" only among the files on disk.
+        $name = substr(hash_file('sha256', $file->getRealPath()), 0, 32);
         if (!Storage::disk('media')->putFileAs('', $file, $name)) {
             return $this->fail([500, '保存失败']);
         }

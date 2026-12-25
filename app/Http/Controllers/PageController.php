@@ -24,7 +24,7 @@ class PageController extends Controller
         $texts = $pages->map(fn (Page $page) => [
             ...$page->only(['title', 'body', 'language']),
             ...($row = $found->get($sources->get($page->slug)?->key($language) ?? ''))
-                ? [...$row->fields, 'language' => $language, 'original' => $row->edited ? null : $page->language] : [],
+                ? [...$row->fields, 'language' => $language, 'edited' => $row->edited] : [],
         ]);
         $original = $request->boolean('original') ? $page->only(['title', 'body', 'language']) : null;
 

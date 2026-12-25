@@ -47,8 +47,8 @@
         <h1 lang="{{ $text['language'] }}">{{ $text['title'] }}</h1>
         <p class="about">
             {{ str_replace('{date}', date('Y-m-d', $page->updated_at), $say['updated']) }}
-            @if(!empty($text['original']))
-                <br>{{ $say['machine'] }} <a href="?lang={{ $language }}&amp;original=1">{{ $say['showOriginal'] }}</a>
+            @if(isset($text['edited']))
+                <br>{{ $text['edited'] ? '' : $say['machine'] }} <a href="?lang={{ $language }}&amp;original=1">{{ $say['showOriginal'] }}</a>
             @elseif($isOriginal && $page->language !== $language)
                 <br><a href="?lang={{ $language }}">{{ $say['showTranslation'] }}</a>
             @endif

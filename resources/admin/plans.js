@@ -10,7 +10,7 @@ function BoardPlanName({plan}) {
     const seats = capacity_limit == null ? null : boardText('名额 ', 'Seats ', 'Мест ') + (active_users_count || 0) + ' / ' + capacity_limit;
     return el('div', {className:'whitespace-nowrap'}, el('div', {style:{maxWidth:'18rem', whiteSpace:'normal', overflowWrap:'anywhere'}}, name),
         [limits.join(', '), group && boardText('权限组 ', 'Group ', 'Группа ') + group.name, tags?.join(', '), seats].filter(Boolean).map((line, index) =>
-            el('div', {key:index, className:'text-xs font-normal text-muted-foreground', style:{maxWidth:'22rem', overflow:'hidden', textOverflow:'ellipsis'}}, line)));
+            el('div', {key:index, className:'text-xs font-normal text-muted-foreground', style:{maxWidth:'15rem', whiteSpace:'normal'}}, line)));
 }
 function BoardPrices({prices, t}) {
     const el = H.createElement;

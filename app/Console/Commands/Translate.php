@@ -12,7 +12,9 @@ class Translate extends Command
 
     public function handle(TranslationService $translations): int
     {
-        if ($translations->pending()) {
+        if (config('queue.default') === 'sync') {
+            while ($translations->run(60));
+        } elseif ($translations->pending()) {
             $translations->start();
         }
 

@@ -14,7 +14,7 @@ class CommController extends Controller
     public function config()
     {
         $data = [
-            'tos_url' => Page::links()['terms'] ?? null,
+            'tos_url' => Page::links(url('/'))['terms'] ?? null,
             'policies' => Page::links(),
             'is_email_verify' => (int) admin_setting('email_verify', 0) ? 1 : 0,
             'is_invite_force' => (int) admin_setting('invite_force', 0) ? 1 : 0,

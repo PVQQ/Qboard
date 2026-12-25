@@ -102,7 +102,11 @@ function boardDescription(plan) {
   } catch (e) {
   }
   if (Array.isArray(features)) {
-    return h("ul", { class: "qb-features" }, features.map((item) => h("li", { class: item.support ? null : "is-missing" }, item.feature)));
+    features = features.filter((item) => {
+      var _a, _b;
+      return (_b = (_a = item == null ? void 0 : item.feature) == null ? void 0 : _a.trim) == null ? void 0 : _b.call(_a);
+    });
+    return features.length > 0 && h("ul", { class: "qb-features" }, features.map((item) => h("li", { class: item.support ? null : "is-missing" }, item.feature)));
   }
   return plan.content ? h("div", { class: "markdown-body", innerHTML: boardMarkdown.render(plan.content) }) : null;
 }
@@ -152,13 +156,13 @@ function boardPolicyLinks() {
   return boardPolicies((_a = board.useApp().appConfig) == null ? void 0 : _a.policies).map(({ text, url }) => board.h("a", { key: url, href: url, target: "_blank", rel: "noopener" }, text));
 }
 function boardConsent(links) {
-  const [terms, ...others] = boardPolicies(links);
-  if (!terms) return "";
-  return [jf.global.tc('我已阅读并同意 <a target="_blank" href="{url}">服务条款</a>', { url: terms.url }), ...others.map(({ text, url }) => {
+  const policies = boardPolicies(links);
+  return policies.length ? [boardSay("consent"), ...policies.map(({ text, url }) => {
     const link = document.createElement("a");
     Object.assign(link, { href: url, target: "_blank", textContent: text });
+    link.style.cssText = "color:inherit; text-decoration:underline; margin-inline-end:0.6em";
     return link.outerHTML;
-  })].join(", ");
+  })].join(" ") : "";
 }
 function boardActivePlan() {
   const { plan_id, expired_at } = board.useUser().userInfo;
@@ -358,7 +362,7 @@ const BoardCheckout = board.define({ name: "BoardCheckout", setup() {
     ]);
   };
   return () => {
-    const policies = boardPolicyLinks();
+    const policies = boardPolicyLinks(), description = plan.value && boardDescription(plan.value);
     return boardPage(page.show(() => plan.value && [
       h("button", { type: "button", class: "qb-back", onClick: () => board.router.push("/plan") }, boardSay("allPlans")),
       !period.value ? boardNotice(boardSay("noPeriods"), [boardSay("ticket"), () => board.router.push("/ticket")]) : h("div", { class: "qb-checkout" }, [
@@ -366,7 +370,7 @@ const BoardCheckout = board.define({ name: "BoardCheckout", setup() {
           h("h2", plan.value.name),
           h("p", { class: "qb-facts" }, [boardAllowance(plan.value, period.value).join(" "), ...boardLimits(plan.value)].map((fact) => h("span", fact))),
           h("fieldset", { class: "qb-panel" }, [h("legend", boardSay("howLong")), periods.value.map(option)]),
-          plan.value.content && h("div", { class: "qb-included" }, [h("h3", boardSay("included")), boardDescription(plan.value)])
+          description && h("div", { class: "qb-included" }, [h("h3", boardSay("included")), description])
         ]),
         h("aside", { class: "qb-panel qb-order" }, [
           h("h3", boardSay("order")),
@@ -431,6 +435,9 @@ function boardMark(text, words) {
   return pattern ? text.split(new RegExp("(" + pattern + ")", "gi")).map((part, index) => index % 2 ? board.h("mark", part) : part) : text;
 }
 let boardGuides = {};
+board.router.afterEach((to) => {
+  if (to.path !== "/knowledge") boardGuides = {};
+});
 const BoardGuides = board.define({ name: "BoardGuides", setup() {
   const { h, ref, computed } = board;
   const owner = board.useUser().email + " " + boardLocale();

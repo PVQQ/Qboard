@@ -28,7 +28,7 @@ class PageTest extends ContentTestCase
         $this->get('/terms')->assertOk()->assertSee('<h2>Rules</h2>', false)->assertSee('The rules of A &amp; B', false)
             ->assertHeader('Content-Security-Policy');
         $this->assertSame(1, Page::count());
-        $this->getJson('/api/v1/guest/comm/config')->assertJsonPath('data.tos_url', '/terms');
+        $this->getJson('/api/v1/guest/comm/config')->assertJsonPath('data.tos_url', url('/terms'));
         $this->publish(['slug' => 'privacy']);
         $this->getJson('/api/v1/user/comm/config')->assertJsonPath('data.policies', ['terms' => '/terms', 'privacy' => '/privacy']);
         $this->get('/refund')->assertNotFound();
@@ -45,6 +45,10 @@ class PageTest extends ContentTestCase
         $this->get('/terms?lang=ja-JP&original=1')->assertSee('The rules of')->assertDontSee('original=1');
         $this->get('/terms?lang=ko-KR')->assertSee('The rules of')->assertSee('<html lang="ko-KR"', false);
         $this->get('/terms?lang[]=x')->assertOk();
+
+        // An old promise must not stay in another language.
+        $this->publish(['body' => 'No refunds']);
+        $this->get('/terms?lang=ja-JP')->assertSee('No refunds')->assertDontSee('THE RULES OF');
     }
 
     public function test_safe_mode_also_covers_the_terms(): void
@@ -61,9 +65,9 @@ class PageTest extends ContentTestCase
         $this->signIn(admin:true);
         $url = $this->admin('/media/upload');
         $address = $this->postJson($url, ['file' => UploadedFile::fake()->image('../../a b.png', 8, 8)])->assertOk()->json('data');
-        $this->assertMatchesRegularExpression('~^/media/[0-9a-f]{32}\.png$~', $address);
+        $this->assertMatchesRegularExpression('~^/media/[0-9a-f]{32}$~', $address);
         $this->get($address)->assertOk()->assertHeader('Content-Type', 'image/png')->assertHeader('X-Content-Type-Options', 'nosniff');
-        $this->get('/media/' . str_repeat('0', 32) . '.png')->assertNotFound();
+        $this->get('/media/' . str_repeat('0', 32))->assertNotFound();
         $file = static function (string $content): UploadedFile {
             file_put_contents($path = tempnam(sys_get_temp_dir(), 'picture'), $content);
 

@@ -108,7 +108,7 @@ final class TranslatableDocument
         foreach ($this->body()->childNodes as $node) {
             $html .= $this->dom->saveHTML($node);
         }
-        $html = preg_replace('/\n([ \t]*)\n/', "\n$1&#10;", trim($html));
+        $html = preg_replace(['/\r\n?/', '/\n([ \t]*)\n/'], ["\n", "\n$1&#10;"], trim($html));
 
         return "<div>\n" . strtr($html, $this->variables) . "\n</div>";
     }
@@ -200,7 +200,7 @@ final class TranslatableDocument
         $found = [];
         $build = function (DOMNode $node) use (&$build, &$found, $elements): array {
             if ($node instanceof DOMText) {
-                return [$this->dom->createTextNode($node->data)];
+                return [$this->dom->createTextNode(preg_replace('/\s+/u', ' ', $node->data))];
             }
             if (!$node instanceof DOMElement) {
                 return [];

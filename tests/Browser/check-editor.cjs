@@ -7,7 +7,9 @@ const button = `<button onclick="copy('{{subscribeUrl}}')">Copy link</button>`;
 // Every kind of content that an existing article can hold, in the notation of its author.
 const article = ['Title', '=====', '', '- a', '- b', '', '![Settings](https://example.com/a.png "Hint")', '', '|a|b|', '|-|-|', '|1|2|', '', '```yaml', 'url: {{subscribeUrl}}', '```', '',
     '[Import](clash://install-config?url={{urlEncodeSubscribeUrl}}&name={{siteName}})', '', '<!--access start-->', '', 'For members_only_text', '', '<!--access end-->', '', button, '', html, '', 'Last line'].join('\n');
-const articles = [{id:1, title:'Old', body:article}, {id:2, title:'Html', body:[html, button, 'Red <span style="color:red">text</span>'].join('\n\n')}]
+const articles = [{id:1, title:'Old', body:article}, {id:2, title:'Html', body:[html, button, 'Red <span style="color:red">text</span>'].join('\n\n')},
+    {id:3, title:'Table', body:'<table><tr><td>Port</td><td>1080</td></tr><tr><td>Mode</td><td>Rule</td></tr></table>\n<input value="x">\n<pre onclick="copy()">a\n&#10;b</pre>'},
+    {id:4, title:'Tilde', body:'每天 5~10 GB，每月 100~200 GB'}]
     .map(item => ({...item, category:'Start', language:'zh-CN', show:true, translate:false, updated_at:1766600000}));
 const features = JSON.stringify([{feature:'Games', support:true}, {feature:'Router', support:false}]);
 const plan = {id:1, name:'Starter', tags:[], show:true, sell:true, renew:true, transfer_enable:100, prices:{monthly:5}, content:features, group:{id:1, name:'Basic'}, group_id:1};
@@ -51,7 +53,17 @@ const saved = [], pictures = [];
         await page.getByRole('button', {name:'全部转为文本'}).click();
         assert.equal((await save()).body.trimEnd(), ['## Windows', 'Get [the app](https://example.com/app) and **import**.', '* One',
             '[Import](clash://install-config?url={{urlEncodeSubscribeUrl}}\\&name={{siteName}})', button, 'Red text'].join('\n\n'));
+        await open(2);
+        await page.getByRole('button', {name:'全部转为文本'}).click();
+        assert.equal((await save()).body.trimEnd(), ['| Port | 1080 |', '| :--- | :--- |', '| Mode | Rule |', '', '<input value="x">', '', '<pre onclick="copy()">a', '&#10;b</pre>'].join('\n'));
         console.log('PASS HTML turns into text');
+        await open(3);
+        await editor.getByText('每天').click();
+        await page.keyboard.press('End');
+        await page.keyboard.type('。');
+        // Markdown shows "\\~" as "~".
+        assert.equal((await save()).body.trimEnd(), '每天 5\\~10 GB，每月 100\\~200 GB。');
+        console.log('PASS one tilde is only a tilde');
 
         await page.getByRole('button', {name:/新增|添加/}).first().click();
         await editor.waitFor();
@@ -93,6 +105,18 @@ const saved = [], pictures = [];
         await editor.getByText('Games').waitFor();
         await mode('功能列表');
         assert.deepEqual(JSON.parse((await save()).content), JSON.parse(features));
+        await open(0);
+        for (const name of ['删除', '删除']) await page.getByRole('button', {name, exact:true}).first().click();
+        assert.equal((await save()).content || '', '');
+        await open(0);
+        await mode('代码');
+        await page.getByRole('textbox', {name:/套餐/}).last().fill('- **Fast** nodes');
+        assert.equal(await page.getByRole('button', {name:'功能列表'}).isDisabled(), true);
+        await page.getByRole('textbox', {name:/套餐/}).last().fill('- 5 \\* 3');
+        await mode('功能列表');
+        await mode('可视化');
+        await mode('功能列表');
+        assert.deepEqual(JSON.parse((await save()).content), [{feature:'5 * 3', support:true}]);
         console.log('PASS a feature list');
     });
 })().catch(error => { console.error(error); process.exitCode = 1; });

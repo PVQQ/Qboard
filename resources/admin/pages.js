@@ -31,7 +31,7 @@ function BoardPages() {
                     el('div', {className:'flex-1'},
                         el('p', {className:'font-medium'}, page?.title || boardPages[key]()),
                         page?.show ? el('a', {href:address, target:'_blank', rel:'noopener', className:'text-sm text-muted-foreground underline'}, address)
-                            : el('p', {className:'text-sm text-muted-foreground'}, page ? boardText('草稿，用户看不到', 'Draft. Members do not see it', 'Черновик, участники его не видят')
+                            : el('p', {className:'text-sm text-muted-foreground'}, page ? boardText('草稿，用户看不到', 'Draft. Members do not see it', 'Черновик, пользователи его не видят')
                                 : boardText('尚未编写', 'Not written yet', 'Ещё не написано')),
                         key === 'terms' && data.terms_address && el('p', {className:'text-xs text-muted-foreground'},
                             page?.show ? boardText('已替代系统设置中的条款地址：', 'Used instead of the address in the system settings: ', 'Используется вместо адреса из настроек: ')

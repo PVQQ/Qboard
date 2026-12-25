@@ -63,7 +63,8 @@
         "terms": "Terms of service",
         "privacy": "Privacy policy",
         "refund": "Refund policy",
-        "accept": "By placing this order you accept:"
+        "accept": "By placing this order you accept:",
+        "consent": "I have read and accept:"
     },
     "zh-CN": {
         "month_price": "1 个月",
@@ -129,7 +130,8 @@
         "terms": "服务条款",
         "privacy": "隐私政策",
         "refund": "退款政策",
-        "accept": "提交订单即表示你接受："
+        "accept": "提交订单即表示你接受：",
+        "consent": "我已阅读并接受："
     },
     "zh-TW": {
         "month_price": "1 個月",
@@ -195,7 +197,8 @@
         "terms": "服務條款",
         "privacy": "隱私權政策",
         "refund": "退款政策",
-        "accept": "送出訂單即表示你接受："
+        "accept": "送出訂單即表示你接受：",
+        "consent": "我已閱讀並接受："
     },
     "ja-JP": {
         "month_price": "1か月",
@@ -261,7 +264,8 @@
         "terms": "利用規約",
         "privacy": "プライバシーポリシー",
         "refund": "返金ポリシー",
-        "accept": "注文すると、次の内容に同意したことになります："
+        "accept": "注文すると、次の内容に同意したことになります：",
+        "consent": "次の内容を読み、同意します："
     },
     "ko-KR": {
         "month_price": "1개월",
@@ -327,7 +331,8 @@
         "terms": "서비스 약관",
         "privacy": "개인정보 처리방침",
         "refund": "환불 정책",
-        "accept": "주문하면 다음에 동의하는 것으로 간주됩니다:"
+        "accept": "주문하면 다음에 동의하는 것으로 간주됩니다:",
+        "consent": "다음을 읽고 동의합니다:"
     },
     "vi-VN": {
         "month_price": "1 tháng",
@@ -393,7 +398,8 @@
         "terms": "Điều khoản dịch vụ",
         "privacy": "Chính sách quyền riêng tư",
         "refund": "Chính sách hoàn tiền",
-        "accept": "Khi đặt hàng, bạn chấp nhận:"
+        "accept": "Khi đặt hàng, bạn chấp nhận:",
+        "consent": "Tôi đã đọc và chấp nhận:"
     },
     "fa-IR": {
         "month_price": "۱ ماه",
@@ -459,7 +465,8 @@
         "terms": "شرایط خدمات",
         "privacy": "سیاست حریم خصوصی",
         "refund": "سیاست بازپرداخت",
-        "accept": "با ثبت این سفارش، موارد زیر را می‌پذیرید:"
+        "accept": "با ثبت این سفارش، موارد زیر را می‌پذیرید:",
+        "consent": "موارد زیر را خوانده‌ام و می‌پذیرم:"
     },
     "ru-RU": {
         "month_price": "1 месяц",
@@ -499,7 +506,7 @@
         "apply": "Применить",
         "remove": "Удалить",
         "placeOrder": "Оформить заказ",
-        "nextPage": "Баланс, скидка участника и остаток текущего тарифа учитываются на следующей странице.",
+        "nextPage": "Баланс, скидка пользователя и остаток текущего тарифа учитываются на следующей странице.",
         "resetText": "Обнуляет использованный трафик. Дата окончания не меняется.",
         "guides": "Инструкции",
         "search": "Поиск по инструкциям",
@@ -525,6 +532,7 @@
         "terms": "Условия использования",
         "privacy": "Политика конфиденциальности",
         "refund": "Условия возврата",
-        "accept": "Оформляя заказ, вы принимаете:"
+        "accept": "Оформляя заказ, вы принимаете:",
+        "consent": "Я прочитал(а) и принимаю:"
     }
 }

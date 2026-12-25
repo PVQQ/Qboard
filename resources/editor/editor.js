@@ -11,6 +11,7 @@ import {topBar} from '@milkdown/crepe/feature/top-bar';
 import {editorViewCtx, parserCtx} from '@milkdown/kit/core';
 import {uploadConfig} from '@milkdown/kit/plugin/upload';
 import {htmlSchema} from '@milkdown/kit/preset/commonmark';
+import {remarkGFMPlugin} from '@milkdown/kit/preset/gfm';
 import {DOMParser as DocumentParser} from '@milkdown/kit/prose/model';
 import {Plugin, TextSelection} from '@milkdown/kit/prose/state';
 import {Decoration, DecorationSet} from '@milkdown/kit/prose/view';
@@ -23,36 +24,65 @@ const VARIABLE = /\{\{\w+\}\}/g;
 
 /** Members see this HTML as it is. Here it is only shown, without its scripts and without leaving its frame. */
 function preview(html) {
-    return DOMPurify.sanitize(html, {ALLOW_UNKNOWN_PROTOCOLS:true, FORBID_TAGS:['style', 'form', 'input', 'textarea', 'select'], FORBID_ATTR:['id', 'class']});
+    return DOMPurify.sanitize(html, {ALLOW_UNKNOWN_PROTOCOLS:true, FORBID_TAGS:['style'], FORBID_ATTR:['id', 'class']});
 }
+
+const SPECIAL = 'script, style, iframe, object, embed, video, audio, canvas, svg, math, form, button, input, textarea, select, details, [colspan], [rowspan]';
+const PLAIN = 'h1, h2, h3, h4, h5, h6, p, br, hr, strong, b, em, i, del, s, code, pre, blockquote, ul, ol, li, a, img, table, thead, tbody, tr, th, td, span[data-type=html]';
+const PLAIN_ATTRIBUTES = ['href', 'src', 'alt', 'title', 'align', 'start', 'data-type', 'data-value'];
 
 /**
  * Turns HTML into headings, text, lists, links, pictures and tables that can be edited.
  * What has no equivalent, such as a button that runs a script, stays a block of HTML.
+ * With `careful`, everything that would lose its look stays HTML too.
  */
-function toDocument(html, schema) {
-    const page = new DOMParser().parseFromString('<body>' + html, 'text/html');
-    const keep = value => {
+function toDocument(html, schema, careful) {
+    const page = new DOMParser().parseFromString('<body>' + html, 'text/html'), {body} = page;
+    // A translation comes in one plain element.
+    while (body.childElementCount === 1 && body.firstElementChild.matches('div:not([style], [class], [id])') && body.textContent.trim() === body.firstElementChild.textContent.trim()) {
+        body.firstElementChild.replaceWith(...body.firstElementChild.childNodes);
+    }
+    const keep = node => {
         const mark = page.createElement('span');
         mark.dataset.type = 'html';
-        mark.dataset.value = value;
-        return mark;
+        // An empty line would end the HTML in Markdown.
+        const source = node.outerHTML ?? '<!--' + node.data + '-->';
+        mark.dataset.value = /^<(script|style)/.test(source) ? source.replace(/\n\s*\n/g, '\n') : source.replace(/\n([ \t]*)\n/g, '\n$1&#10;');
+        // A block needs a paragraph of its own.
+        const alone = node.parentNode === body || (node.matches && node.matches('div, p, pre, table, ul, ol, blockquote, form, details, iframe, video, script, style'));
+        const place = alone ? page.createElement('p') : mark;
+        if (alone) place.append(mark);
+        node.replaceWith(place);
     };
-    const comments = page.createTreeWalker(page.body, NodeFilter.SHOW_COMMENT), found = [];
+    const all = selector => [...body.querySelectorAll(selector)].filter(element => body.contains(element));
+    if (careful) {
+        [...body.children].filter(element => [element, ...element.querySelectorAll('*')].some(part => !part.matches(PLAIN)
+            || [...part.attributes].some(({name, value}) => !PLAIN_ATTRIBUTES.includes(name) && !/^language-/.test(value)))).forEach(keep);
+    }
+    // A table with merged cells has no equivalent either.
+    all('table').filter(table => table.querySelector(SPECIAL)).forEach(keep);
+    all('*').forEach(element => {
+        const runs = [...element.attributes].some(({name, value}) => name.startsWith('on') || /^\s*javascript:/i.test(value));
+        if (body.contains(element) && (runs || element.matches(SPECIAL))) keep(element);
+    });
+    const comments = page.createTreeWalker(body, NodeFilter.SHOW_COMMENT), found = [];
     while (comments.nextNode()) found.push(comments.currentNode);
-    found.forEach(comment => comment.replaceWith(keep('<!--' + comment.data + '-->')));
-    page.body.querySelectorAll('*').forEach(element => {
-        const special = /^(script|style|iframe|video|audio|form|button|svg|details)$/i.test(element.tagName)
-            || [...element.attributes].some(({name, value}) => name.startsWith('on') || /^\s*javascript:/i.test(value));
-        if (special && page.body.contains(element)) element.replaceWith(keep(element.outerHTML));
+    found.forEach(keep);
+    all('table').forEach(table => {
+        // Markdown tables start with a row of headings.
+        if (!table.rows[0]?.querySelector('th')) [...table.rows[0]?.cells ?? []].forEach(cell => {
+            const heading = page.createElement('th');
+            heading.append(...cell.childNodes);
+            cell.replaceWith(heading);
+        });
     });
     // HTML ends a block of code with a line break that is not part of the code.
-    page.body.querySelectorAll('pre').forEach(block => {
+    all('pre').forEach(block => {
         const language = block.querySelector('code[class^="language-"]')?.className.slice(9);
         if (language) block.dataset.language = language;
         block.textContent = block.textContent.replace(/\n$/, '');
     });
-    return DocumentParser.fromSchema(schema).parse(page.body);
+    return DocumentParser.fromSchema(schema).parse(body);
 }
 
 function htmlView(say) {
@@ -99,10 +129,12 @@ function htmlView(say) {
                 dom.textContent = marker === START ? say.accessStart : say.accessEnd;
                 return;
             }
-            const frame = document.createElement('div');
-            frame.innerHTML = preview(value);
-            frame.querySelectorAll('a').forEach(link => { link.onclick = event => event.preventDefault(); });
-            if (!block || !(frame.textContent.trim() || frame.querySelector('img, video, table, hr'))) {
+            const frame = document.createElement('div'), content = document.createElement('div');
+            content.innerHTML = preview(value);
+            // Its links and fields do nothing here.
+            content.inert = true;
+            frame.append(content);
+            if (!block || !(frame.textContent.trim() || frame.querySelector('img, video, table, hr, input, textarea, select'))) {
                 dom.classList.add('is-code');
                 dom.textContent = marker;
                 dom.title = say.html;
@@ -188,12 +220,14 @@ async function smaller(file) {
 /**
  * @param {HTMLElement} root
  * @param {{value:string, language:string, label:string, render:(markdown:string) => string,
- *     upload:(file:File) => Promise<string>, onChange:(markdown:string) => void}} options
+ *     upload:(file:File) => Promise<string>, fail:(message:string) => void, onChange:(markdown:string) => void}} options
  */
-export async function createEditor(root, {value, language, label, render, upload, onChange}) {
+export async function createEditor(root, {value, language, label, render, upload, fail, onChange}) {
     const say = texts(language);
     const send = async file => {
-        const address = await upload(await smaller(file).catch(() => file));
+        // Without the smaller copy, the picture could still hold the place where it was taken.
+        const picture = await smaller(file).catch(error => { fail(say.badPicture); throw error; });
+        const address = await upload(picture);
         if (!address) throw new Error('The picture was not saved.');
         return address;
     };
@@ -209,14 +243,18 @@ export async function createEditor(root, {value, language, label, render, upload
         }});
     let ready = false;
     const {plugin, flush} = watch(() => ready && onChange(crepe.getMarkdown()));
-    crepe.editor.use(htmlView(say)).use(marks).use(plugin).config(ctx => ctx.update(uploadConfig.key, options => ({
-        ...options,
-        // A picture that is pasted into an empty paragraph goes above it, so that no empty line stays before it.
-        getInsertPos(event, ctx, at) {
-            const {$from} = ctx.get(editorViewCtx).state.selection;
-            return event.type === 'paste' && $from.depth && !$from.parent.childCount ? $from.before() : at;
-        },
-    })));
+    crepe.editor.use(htmlView(say)).use(marks).use(plugin).config(ctx => {
+        ctx.update(uploadConfig.key, options => ({
+            ...options,
+            // A picture that is pasted into an empty paragraph goes above it, so that no empty line stays before it.
+            getInsertPos(event, ctx, at) {
+                const {$from} = ctx.get(editorViewCtx).state.selection;
+                return event.type === 'paste' && $from.depth && !$from.parent.childCount ? $from.before() : at;
+            },
+        }));
+        // As in the member theme, one tilde is only a tilde: 5~10 GB, 100~200 GB.
+        ctx.set(remarkGFMPlugin.options.key, {singleTilde:false});
+    });
     const editor = await crepe.create();
     ready = true;
 
@@ -244,9 +282,9 @@ export async function createEditor(root, {value, language, label, render, upload
             }));
             return found;
         },
-        makeEditable: () => act(view => {
+        makeEditable: careful => act(view => {
             const {tr, doc, schema} = view.state;
-            view.dispatch(tr.replaceWith(0, doc.content.size, toDocument(render(crepe.getMarkdown()), schema).content));
+            view.dispatch(tr.replaceWith(0, doc.content.size, toDocument(render(crepe.getMarkdown()), schema, careful).content));
         }),
     };
 }

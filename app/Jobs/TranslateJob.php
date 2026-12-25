@@ -19,6 +19,8 @@ class TranslateJob implements ShouldQueue, ShouldBeUniqueUntilProcessing
     private const WORK = 25;
     public int $timeout = 80;
     public int $uniqueFor = 600;
+    // After an error that nobody expected, asking again would only cost money.
+    public int $maxExceptions = 1;
 
     public function __construct()
     {

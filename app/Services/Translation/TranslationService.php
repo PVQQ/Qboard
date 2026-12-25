@@ -8,6 +8,7 @@ use App\Models\Page;
 use App\Models\Translation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Throwable;
 
 /** Keeps the translations of articles and pages up to date and gives them to members. */
 final class TranslationService
@@ -15,7 +16,6 @@ final class TranslationService
     /** The languages of the member theme. */
     public const LANGUAGES = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'vi-VN', 'fa-IR', 'ru-RU'];
     private const PROBLEM = 'translation_problem';
-    private const MEMBERS_ONLY = '/<!--access (?:start|end)-->/';
 
     /** @return list<string> the languages that texts are translated into */
     public function languages(): array
@@ -29,7 +29,8 @@ final class TranslationService
     /** Starts the translation of everything that is missing or outdated. */
     public function start(): void
     {
-        if (TranslationEngine::fromSettings()) {
+        // Without a queue, saving an article would wait for the service. The scheduled command does it then.
+        if (TranslationEngine::fromSettings() && config('queue.default') !== 'sync') {
             TranslateJob::dispatch();
         }
     }
@@ -37,7 +38,9 @@ final class TranslationService
     /** Why the last attempt failed. The scheduler tries again when this is over. */
     public function problem(): ?string
     {
-        return Cache::get(self::PROBLEM);
+        $problem = Cache::get(self::PROBLEM);
+
+        return $problem ? TranslationFailed::text(...$problem) : null;
     }
 
     public function forgetProblem(): void
@@ -58,8 +61,14 @@ final class TranslationService
                 if (!$this->translate($engine, $source, $language, $end)) {
                     return true;
                 }
-            } catch (TranslationFailed $e) {
-                Cache::put(self::PROBLEM, $e->getMessage(), now()->addMinutes(30));
+            } catch (Throwable $e) {
+                $known = $e instanceof TranslationFailed;
+                // Trying the same again at once could cost money each time.
+                Cache::put(self::PROBLEM, $known ? [$e->getMessage(), $e->values, $e->detail]
+                    : ['Translation stopped because of an error. The log says more.'], now()->addMinutes(30));
+                if (!$known) {
+                    report($e);
+                }
 
                 return false;
             }
@@ -153,7 +162,7 @@ final class TranslationService
             }
             if ($state($part) === true) {
                 $length += mb_strlen($part);
-                if ($chunk && $length > 4000) {
+                if ($chunk && $length > 3000) {
                     break;
                 }
                 $chunk[] = $part;
@@ -168,35 +177,51 @@ final class TranslationService
 
     /**
      * The texts in the language of a member. Where a translation is missing, the original stays.
-     * A translation of an older version is only used while a new one is on its way.
      *
      * @param list<TranslationSource> $sources
      * @return Collection<string, Translation> by the key of the source
      */
     public function find(array $sources, string $language): Collection
     {
-        $renewed = TranslationEngine::fromSettings() && in_array($language, $this->languages(), true);
         $rows = Translation::query()->where('language', $language)->whereNotNull('fields')
             ->whereIn('item', array_column($sources, 'item'))
             ->get(['type', 'item', 'language', 'fields', 'source_hash', 'edited'])
             ->keyBy(fn (Translation $row) => implode("\n", [$row->type, $row->item, $row->language]));
-        $found = collect();
-        foreach ($sources as $source) {
-            $row = $source->language === $language ? null : $rows->get($source->key($language));
-            if ($row && ($renewed || $row->edited || $row->source_hash === $source->hash()) && self::sameAccess($source->fields['body'] ?? '', $row->fields['body'] ?? '')) {
-                $found->put($source->key($language), $row);
-            }
-        }
 
-        return $found;
+        return collect($sources)->mapWithKeys(fn (TranslationSource $source) => [$source->key($language) => $source])
+            ->map(fn (TranslationSource $source, string $key) => $rows->has($key) && $this->isShown($source, $rows[$key]) ? $rows[$key] : null)
+            ->filter();
     }
 
-    /** An older translation must not show what the original now shows only to members with a subscription. */
+    /** Whether members get this translation or still the original. */
+    public function isShown(TranslationSource $source, Translation $row): bool
+    {
+        if ($row->fields === null || $row->language === $source->language) {
+            return false;
+        }
+        if ($row->source_hash === $source->hash()) {
+            return true;
+        }
+        // Outdated terms would make a promise that no longer holds. An outdated article can show
+        // what the original now only shows to members with a subscription.
+        if ($source->type === 'page' || self::access($source->fields['body'] ?? '') || self::access($row->fields['body'] ?? '')) {
+            return false;
+        }
+
+        // Otherwise the last version stays while a new one is on its way, or until its editor renews it.
+        return $row->edited || (TranslationEngine::fromSettings() && in_array($row->language, $this->languages(), true));
+    }
+
     public static function sameAccess(string $original, string $translation): bool
     {
-        preg_match_all(self::MEMBERS_ONLY, $original, $wanted);
-        preg_match_all(self::MEMBERS_ONLY, $translation, $found);
+        return self::access($original) === self::access($translation);
+    }
 
-        return $wanted === $found;
+    /** @return list<string> the markers around what only members with a subscription see */
+    private static function access(string $text): array
+    {
+        preg_match_all('/<!--access (?:start|end)-->/', $text, $found);
+
+        return $found[0];
     }
 }

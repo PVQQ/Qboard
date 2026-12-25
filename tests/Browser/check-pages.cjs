@@ -17,6 +17,8 @@ const guides = {
 };
 const user = {id:2, uuid:'fixture', email:'buyer@example.test', plan_id:1, expired_at:now + 86400 * 40, balance:0};
 
+let guideRequests = 0;
+
 async function member(test, {info = user, orders = [], signedIn = true} = {}) {
     const html = execFileSync('php', ['tests/Browser/render-traffic.php'], {encoding:'utf8'});
     const browser = await chromium.launch({executablePath:process.env.CHROME_BIN, headless:true});
@@ -39,6 +41,7 @@ async function member(test, {info = user, orders = [], signedIn = true} = {}) {
             if (path === '/') return route.fulfill({contentType:'text/html', body:html});
             if (path.endsWith('/umi-traffic.js')) return route.fulfill({path:'storage/framework/testing/traffic-theme/assets/umi-traffic.js'});
             if (route.request().method() === 'POST') sent.push([path.split('/user/')[1], Object.fromEntries(new URLSearchParams(route.request().postData()))]);
+            if (path.endsWith('/knowledge/fetch')) guideRequests++;
             const id = Number(url.searchParams.get('id'));
             const data = path.endsWith('/plan/fetch') ? (id ? plans.find(item => item.id === id) : plans)
                 : path.endsWith('/knowledge/fetch') ? (url.searchParams.get('original') ? {...guides.Windows[0], title:'安装', body:'请安装', translated_from:null} : guides) : path.endsWith('/user/info') ? info
@@ -131,8 +134,13 @@ async function member(test, {info = user, orders = [], signedIn = true} = {}) {
         assert.match(await page.locator('.qb article').innerText(), /^Setup\s+Updated .*\s+Translated automatically\. Show the original\s+Install the unicorn client\.$/);
         await page.getByText('Show the original').click();
         await page.getByText('请安装').waitFor();
+        assert.equal(guideRequests, 2);
         await page.getByText('Show the translation').click();
         await page.getByText('Install the unicorn client.').waitFor();
+        await open('/plan');
+        await open('/knowledge');
+        // After the visit to another page, the member may have a plan.
+        assert.equal(guideRequests, 3);
         console.log('PASS guides');
     });
 
@@ -140,7 +148,11 @@ async function member(test, {info = user, orders = [], signedIn = true} = {}) {
         await page.goto('https://shop.example.test/#/register');
         const consent = page.getByRole('checkbox');
         await consent.waitFor();
-        assert.match(await consent.innerHTML(), /href="\/terms\?lang=en-US"[^>]*>terms of service<\/a>, <a [^>]*href="https:\/\/example\.com\/refund"[^>]*>Refund policy<\/a>/);
+        assert.match(await consent.innerText(), /I have read and accept: Terms of service Refund policy/);
+        assert.equal(await consent.getByText('Terms of service').getAttribute('href'), '/terms?lang=en-US');
+        assert.equal(await page.getByRole('button', {name:'Register'}).isDisabled(), true);
+        await consent.click({position:{x:8, y:8}});
+        assert.equal(await page.getByRole('button', {name:'Register'}).isDisabled(), false);
         console.log('PASS sign-up with the terms');
     }, {signedIn:false});
 
