@@ -215,7 +215,11 @@ class OrderService
     {
         $order = $this->order;
         if ($user->discount) {
-            $order->discount_amount = $order->discount_amount + ($order->total_amount * ($user->discount / 100));
+            // Together with a coupon this can pass 100%. A total below zero would become credit.
+            $order->discount_amount = min(
+                $order->total_amount,
+                $order->discount_amount + ($order->total_amount * ($user->discount / 100))
+            );
         }
         $order->total_amount = $order->total_amount - $order->discount_amount;
     }

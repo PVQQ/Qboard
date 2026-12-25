@@ -5,6 +5,8 @@ namespace Plugin\CoinPayments;
 use App\Services\Plugin\AbstractPlugin;
 use App\Contracts\PaymentInterface;
 use App\Exceptions\ApiException;
+use App\Services\GatewayPayment;
+use App\Utils\Helper;
 
 class Plugin extends AbstractPlugin implements PaymentInterface
 {
@@ -75,38 +77,42 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         ];
     }
 
-    public function notify($params): array|string
+    public function notify($params): array|bool
     {
-        if (!isset($params['merchant']) || $params['merchant'] != trim($this->getConfig('coinpayments_merchant_id'))) {
-            throw new ApiException('No or incorrect Merchant ID passed');
+        $payload = request()->getContent();
+        if (!Helper::validSignature(
+            $payload,
+            trim((string) $this->getConfig('coinpayments_ipn_secret')),
+            request()->header('HMAC'),
+            algorithm: 'sha512'
+        )) {
+            return false;
         }
 
-        $headers = getallheaders();
-
-        ksort($params);
-        reset($params);
-        $request = stripslashes(http_build_query($params));
-
-        $headerName = 'Hmac';
-        $signHeader = isset($headers[$headerName]) ? $headers[$headerName] : '';
-
-        $hmac = hash_hmac("sha512", $request, trim($this->getConfig('coinpayments_ipn_secret')));
-
-        if (!hash_equals($hmac, $signHeader)) {
-            throw new ApiException('HMAC signature does not match', 400);
+        // Read only what was signed, not extra values added to the URL.
+        parse_str($payload, $ipn);
+        if (($ipn['merchant'] ?? '') !== trim((string) $this->getConfig('coinpayments_merchant_id'))) {
+            return false;
         }
 
-        $status = $params['status'];
-        if ($status >= 100 || $status == 2) {
-            return [
-                'trade_no' => $params['item_number'],
-                'callback_no' => $params['txn_id'],
-                'custom_result' => 'IPN OK'
-            ];
-        } else if ($status < 0) {
+        $status = (int) ($ipn['status'] ?? 0);
+        if ($status < 0) {
             throw new ApiException('Payment Timed Out or Error');
-        } else {
-            return 'IPN OK: pending';
         }
+        $paid = $status >= 100 || $status === 2;
+
+        return [
+            'trade_no' => $ipn['item_number'],
+            'callback_no' => $ipn['txn_id'],
+            'custom_result' => $paid ? 'IPN OK' : 'IPN OK: pending',
+            // The buyer's browser carries the price to CoinPayments, so the buyer can change it on the way.
+            'confirm' => $paid ? GatewayPayment::received(
+                'CoinPayments',
+                (int) $this->getConfig('id'),
+                (string) $ipn['txn_id'],
+                (string) $this->getConfig('coinpayments_currency'),
+                ['amount' => $ipn['amount1'] ?? null, 'currency' => $ipn['currency1'] ?? null]
+            ) : GatewayPayment::pending(),
+        ];
     }
-} 
+}

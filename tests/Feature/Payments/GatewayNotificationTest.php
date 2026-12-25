@@ -1,0 +1,254 @@
+<?php
+
+namespace Tests\Feature\Payments;
+
+use App\Jobs\OrderHandleJob;
+use App\Models\Order;
+use App\Models\Payment;
+use App\Models\Plan;
+use App\Models\User;
+use App\Services\PaymentService;
+use App\Services\Plugin\HookManager;
+use App\Services\Plugin\PluginManager;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class GatewayNotificationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Order $order;
+
+    private function gateway(string $plugin, string $method, array $config): void
+    {
+        admin_setting(['currency' => 'USD', 'app_url' => 'https://shop.example.test']);
+        $manager = app(PluginManager::class);
+        $manager->install($plugin);
+        $manager->enable($plugin);
+        $manager->initializeEnabledPlugins();
+        $user = User::create([
+            'email' => 'buyer@example.test', 'password' => 'fixture',
+            'uuid' => fake()->uuid(), 'token' => fake()->md5(),
+        ]);
+        $plan = Plan::create([
+            'name' => 'Test', 'transfer_enable' => 10, 'sell' => 1, 'prices' => [Plan::PERIOD_MONTHLY => 10],
+        ]);
+        $channel = Payment::create([
+            'payment' => $method, 'name' => $method, 'uuid' => 'gateway', 'enable' => true, 'config' => $config,
+        ]);
+        $this->order = Order::create([
+            'user_id' => $user->id, 'plan_id' => $plan->id, 'type' => Order::TYPE_NEW_PURCHASE,
+            'period' => Plan::PERIOD_MONTHLY, 'trade_no' => 'ORDER001', 'total_amount' => 1000,
+            'status' => Order::STATUS_PENDING, 'payment_id' => $channel->id, 'handling_amount' => 50,
+        ]);
+    }
+
+    private function assertOpened(bool $opened): void
+    {
+        $this->assertSame(
+            $opened ? Order::STATUS_COMPLETED : Order::STATUS_PENDING,
+            (int) $this->order->fresh()->status
+        );
+    }
+
+    // Headers are only on the request object, as they are when Octane serves the panel.
+    private function deliver(string $method, string $body, array $headers): TestResponse
+    {
+        return $this->call('POST', "/api/v1/guest/payment/notify/$method/gateway", [], [], [], $headers, $body);
+    }
+
+    private function coinbase(string $type, string $secret = 'webhook-key'): TestResponse
+    {
+        $body = json_encode(['event' => [
+            'id' => 'event-1', 'type' => $type, 'data' => ['metadata' => ['outTradeNo' => 'ORDER001']],
+        ]]);
+
+        return $this->deliver('Coinbase', $body, [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_CC_WEBHOOK_SIGNATURE' => hash_hmac('sha256', $body, $secret),
+        ]);
+    }
+
+    public function test_coinbase_opens_the_order_only_when_the_charge_is_confirmed(): void
+    {
+        $this->gateway('coinbase', 'Coinbase', ['coinbase_webhook_key' => 'webhook-key']);
+        foreach (['charge:created', 'charge:pending', 'charge:failed', 'charge:delayed'] as $type) {
+            $this->coinbase($type)->assertOk();
+            $this->assertOpened(false);
+        }
+        $this->coinbase('charge:confirmed', 'wrong-key')->assertUnprocessable();
+        $this->assertOpened(false);
+
+        $this->coinbase('charge:confirmed')->assertOk();
+        $this->assertOpened(true);
+        $this->assertSame('event-1', $this->order->fresh()->callback_no);
+    }
+
+    public function test_a_gateway_without_a_webhook_key_accepts_nothing(): void
+    {
+        $this->gateway('coinbase', 'Coinbase', ['coinbase_webhook_key' => '']);
+        $this->coinbase('charge:confirmed', '')->assertUnprocessable();
+        $this->assertOpened(false);
+    }
+
+    private function btcpay(string $status, string $amount = '10.50', string $currency = 'USD'): TestResponse
+    {
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::preventStrayRequests()->fake([
+            'pay.example.test/api/v1/stores/store/invoices/invoice-1' => Http::response([
+                'id' => 'invoice-1', 'status' => $status, 'metadata' => ['orderId' => 'ORDER001'],
+                'amount' => $amount, 'currency' => $currency,
+            ], $status === 'unreachable' ? 503 : 200),
+        ]);
+        $body = json_encode(['type' => 'Invoice' . $status, 'invoiceId' => 'invoice-1']);
+
+        return $this->deliver('BTCPay', $body, [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_BTCPAY_SIG' => 'sha256=' . hash_hmac('sha256', $body, 'webhook-key'),
+        ]);
+    }
+
+    private function btcpayGateway(): void
+    {
+        $this->gateway('btcpay', 'BTCPay', [
+            'btcpay_url' => 'https://pay.example.test/', 'btcpay_storeId' => 'store',
+            'btcpay_api_key' => 'api-key', 'btcpay_webhook_key' => 'webhook-key',
+        ]);
+    }
+
+    public function test_btcpay_opens_the_order_only_when_the_invoice_is_settled(): void
+    {
+        $this->btcpayGateway();
+        foreach (['New', 'Processing', 'Expired', 'Invalid'] as $status) {
+            $this->btcpay($status)->assertOk();
+            $this->assertOpened(false);
+        }
+        // An error makes BTCPay send the notice again later.
+        $this->btcpay('unreachable')->assertServerError();
+        $this->btcpay('Settled', '0.01')->assertStatus(400);
+        $this->btcpay('Settled', currency: 'CNY')->assertStatus(400);
+        $this->assertOpened(false);
+
+        $this->btcpay('Settled')->assertOk();
+        $this->assertOpened(true);
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'token api-key'));
+    }
+
+    public function test_an_order_waits_longer_than_two_hours_for_a_payment_on_its_way(): void
+    {
+        $this->btcpayGateway();
+        $timeout = fn () => (new OrderHandleJob('ORDER001'))->handle();
+        $this->order->forceFill(['created_at' => time() - 3 * 3600])->save();
+        $this->btcpay('Processing')->assertOk();
+        $timeout();
+        $this->assertOpened(false);
+        $this->btcpay('Settled')->assertOk();
+        $this->assertOpened(true);
+    }
+
+    public function test_the_wait_for_a_payment_ends_after_a_day_and_late_money_is_reported(): void
+    {
+        $this->btcpayGateway();
+        $reported = [];
+        HookManager::register('payment.notify.unapplied', function (array $payment) use (&$reported) {
+            $reported[] = [$payment['channel'], $payment['amount'], $payment['order']->trade_no, $payment['reference']];
+        });
+        $this->order->forceFill(['created_at' => time() - 3 * 3600])->save();
+        $this->btcpay('Processing')->assertOk();
+        $this->order->refresh()->update(['payment_attempt' => ['expires_at' => time() - 1]]);
+        (new OrderHandleJob('ORDER001'))->handle();
+        $this->assertSame(Order::STATUS_CANCELLED, (int) $this->order->fresh()->status);
+
+        $this->btcpay('Settled')->assertOk();
+        $this->assertSame(Order::STATUS_CANCELLED, (int) $this->order->fresh()->status);
+        $this->assertSame([['BTCPay', 'USD 10.50', 'ORDER001', 'invoice-1']], $reported);
+    }
+
+    public function test_a_pending_payment_does_not_touch_a_stripe_checkout(): void
+    {
+        $this->btcpayGateway();
+        $attempt = ['id' => 'attempt', 'state' => 'open', 'session' => 'cs_1', 'expires_at' => 1];
+        $this->order->update(['payment_attempt' => $attempt]);
+        $this->btcpay('Processing')->assertOk();
+        $this->assertEquals($attempt, $this->order->fresh()->payment_attempt);
+    }
+
+    private function coinPayments(array $changes = [], string $query = ''): TestResponse
+    {
+        $body = http_build_query($changes + [
+            'ipn_mode' => 'hmac', 'merchant' => 'merchant', 'status' => '100', 'txn_id' => 'txn-1',
+            'item_number' => 'ORDER001', 'amount1' => '10.50', 'currency1' => 'USD', 'buyer_name' => '',
+        ]);
+        parse_str($body, $fields);
+
+        return $this->call('POST', '/api/v1/guest/payment/notify/CoinPayments/gateway' . $query, $fields, [], [], [
+            'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+            'HTTP_HMAC' => hash_hmac('sha512', $body, 'ipn-secret'),
+        ], $body);
+    }
+
+    private function coinPaymentsGateway(): void
+    {
+        $this->gateway('coin_payments', 'CoinPayments', [
+            'coinpayments_merchant_id' => 'merchant', 'coinpayments_ipn_secret' => 'ipn-secret',
+            'coinpayments_currency' => 'USD',
+        ]);
+    }
+
+    public static function wrongCoinPayments(): array
+    {
+        return [
+            'a cent instead of the price' => [['amount1' => '0.01']],
+            'the price without the fee' => [['amount1' => '10.49']],
+            'another currency' => [['currency1' => 'LTCT']],
+            'no amount' => [['amount1' => '']],
+            'another merchant' => [['merchant' => 'someone-else']],
+            'still pending' => [['status' => '1']],
+        ];
+    }
+
+    #[DataProvider('wrongCoinPayments')]
+    public function test_coinpayments_does_not_open_the_order_for(array $changes): void
+    {
+        $this->coinPaymentsGateway();
+        $this->coinPayments($changes, '?amount1=10.50&status=100');
+        $this->assertOpened(false);
+    }
+
+    public function test_coinpayments_opens_the_order_for_the_full_price(): void
+    {
+        $this->coinPaymentsGateway();
+        $this->coinPayments()->assertOk()->assertSee('IPN OK');
+        $this->assertOpened(true);
+        $this->coinPayments()->assertOk();
+    }
+
+    public function test_coinpayments_accepts_a_page_that_was_opened_before_switching_channel(): void
+    {
+        $this->coinPaymentsGateway();
+        $other = Payment::create([
+            'payment' => 'EPay', 'name' => 'Other', 'uuid' => 'other', 'enable' => true, 'config' => [],
+        ]);
+        $this->order->update(['payment_id' => $other->id, 'handling_amount' => 900]);
+        $this->coinPayments(['amount1' => '10.00'])->assertOk();
+        $this->assertOpened(true);
+    }
+
+    public function test_crypto_gateways_charge_in_the_site_currency(): void
+    {
+        $this->gateway('coinbase', 'Coinbase', ['coinbase_url' => 'https://coinbase.example.test/charges']);
+        Http::preventStrayRequests()->fake(['coinbase.example.test/*' => Http::response([
+            'data' => ['hosted_url' => 'https://coinbase.example.test/pay'],
+        ])]);
+        $result = (new PaymentService('Coinbase', $this->order->payment_id))->pay([
+            'trade_no' => 'ORDER001', 'total_amount' => 1050, 'user_id' => 1, 'stripe_token' => null,
+        ]);
+        $this->assertSame('https://coinbase.example.test/pay', $result['data']);
+        Http::assertSent(fn (Request $request) => $request['local_price'] === ['amount' => '10.50', 'currency' => 'USD']
+            && $request['metadata'] === ['outTradeNo' => 'ORDER001']);
+    }
+}

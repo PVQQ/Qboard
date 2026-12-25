@@ -5,6 +5,9 @@ namespace Plugin\Coinbase;
 use App\Services\Plugin\AbstractPlugin;
 use App\Contracts\PaymentInterface;
 use App\Exceptions\ApiException;
+use App\Services\GatewayPayment;
+use App\Utils\Helper;
+use Illuminate\Support\Facades\Http;
 
 class Plugin extends AbstractPlugin implements PaymentInterface
 {
@@ -49,90 +52,64 @@ class Plugin extends AbstractPlugin implements PaymentInterface
 
     public function pay($order): array
     {
-        $params = [
+        $charge = Http::asForm()->timeout(15)->withHeaders([
+            'X-CC-Api-Key' => $this->getConfig('coinbase_api_key'),
+            'X-CC-Version' => '2018-03-22',
+        ])->post($this->getConfig('coinbase_url'), [
             'name' => '订阅套餐',
             'description' => '订单号 ' . $order['trade_no'],
             'pricing_type' => 'fixed_price',
             'local_price' => [
                 'amount' => sprintf('%.2f', $order['total_amount'] / 100),
-                'currency' => 'CNY'
+                'currency' => Helper::siteCurrency(),
             ],
             'metadata' => [
-                "outTradeNo" => $order['trade_no'],
+                'outTradeNo' => $order['trade_no'],
             ],
-        ];
+        ]);
 
-        $params_string = http_build_query($params);
-        $ret_raw = $this->curlPost($this->getConfig('coinbase_url'), $params_string);
-        $ret = @json_decode($ret_raw, true);
-
-        if (empty($ret['data']['hosted_url'])) {
-            throw new ApiException("error!");
+        if (!$charge->json('data.hosted_url')) {
+            throw new ApiException('error!');
         }
-        
+
         return [
             'type' => 1,
-            'data' => $ret['data']['hosted_url'],
+            'data' => $charge->json('data.hosted_url'),
         ];
     }
 
-    public function notify($params): array
+    public function notify($params): array|bool
     {
         $payload = trim(request()->getContent());
-        $json_param = json_decode($payload, true);
-
-        $headerName = 'X-Cc-Webhook-Signature';
-        $headers = getallheaders();
-        $signatureHeader = isset($headers[$headerName]) ? $headers[$headerName] : '';
-        $computedSignature = \hash_hmac('sha256', $payload, $this->getConfig('coinbase_webhook_key'));
-
-        if (!$this->hashEqual($signatureHeader, $computedSignature)) {
-            throw new ApiException('HMAC signature does not match', 400);
+        if (!Helper::validSignature(
+            $payload,
+            $this->getConfig('coinbase_webhook_key'),
+            request()->header('X-Cc-Webhook-Signature')
+        )) {
+            return false;
         }
 
-        $out_trade_no = $json_param['event']['data']['metadata']['outTradeNo'];
-        $pay_trade_no = $json_param['event']['id'];
-        
+        // Coinbase also reports charges that were only created, are still pending or have failed.
+        $event = json_decode($payload, true)['event'] ?? [];
+        $confirm = match ($event['type'] ?? null) {
+            'charge:confirmed', 'charge:resolved' => GatewayPayment::received(
+                'Coinbase',
+                (int) $this->getConfig('id'),
+                (string) $event['id'],
+                Helper::siteCurrency(),
+                $event['data']['pricing']['local'] ?? null
+            ),
+            'charge:pending', 'charge:delayed' => GatewayPayment::pending(),
+            default => null,
+        };
+        if (!$confirm || !isset($event['data']['metadata']['outTradeNo'])) {
+            return ['acknowledged' => true];
+        }
+
         return [
-            'trade_no' => $out_trade_no,
-            'callback_no' => $pay_trade_no
+            'trade_no' => $event['data']['metadata']['outTradeNo'],
+            'callback_no' => $event['id'],
+            'confirm' => $confirm,
         ];
     }
-
-    private function curlPost($url, $params = false)
-    {
-        $ch = curl_init();
-        curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt($ch, CURLOPT_HEADER, false);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 300);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, $params);
-        curl_setopt(
-            $ch,
-            CURLOPT_HTTPHEADER,
-            array('X-CC-Api-Key:' . $this->getConfig('coinbase_api_key'), 'X-CC-Version: 2018-03-22')
-        );
-        $result = curl_exec($ch);
-        curl_close($ch);
-        return $result;
-    }
-
-    private function hashEqual($str1, $str2)
-    {
-        if (function_exists('hash_equals')) {
-            return \hash_equals($str1, $str2);
-        }
-
-        if (strlen($str1) != strlen($str2)) {
-            return false;
-        } else {
-            $res = $str1 ^ $str2;
-            $ret = 0;
-
-            for ($i = strlen($res) - 1; $i >= 0; $i--) {
-                $ret |= ord($res[$i]);
-            }
-            return !$ret;
-        }
-    }
-} 
+}
