@@ -106,7 +106,8 @@ class User extends Authenticatable
         $local = mb_strtolower(substr($email, 0, $at), 'UTF-8');
         $local = \Normalizer::normalize($local, \Normalizer::FORM_C) ?: $local;
         $domain = substr($email, $at + 1);
-        $asciiDomain = idn_to_ascii(
+        // PHP 8.4 throws an error for an empty domain.
+        $asciiDomain = $domain === '' ? false : idn_to_ascii(
             $domain,
             IDNA_USE_STD3_RULES | IDNA_CHECK_BIDI | IDNA_CHECK_CONTEXTJ | IDNA_NONTRANSITIONAL_TO_ASCII,
             INTL_IDNA_VARIANT_UTS46

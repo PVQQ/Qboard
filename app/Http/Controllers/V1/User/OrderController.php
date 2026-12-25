@@ -171,7 +171,7 @@ class OrderController extends Controller
             }
             $locked->handling_amount = $handling;
             if ((int) $locked->payment_id !== (int) $payment->id) {
-                $locked->payment_attempt = null;
+                $locked->payment_attempt = isset($locked->payment_attempt['state']) ? null : $locked->payment_attempt;
             }
             $locked->payment_id = $payment->id;
             $locked->saveOrFail();

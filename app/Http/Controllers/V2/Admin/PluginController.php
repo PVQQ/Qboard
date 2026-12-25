@@ -320,7 +320,8 @@ class PluginController extends Controller
     public function delete(Request $request)
     {
         $request->validate([
-            'code' => 'required|string'
+            // The code is a folder name. Anything else could delete folders outside plugins/.
+            'code' => 'required|string|regex:/^[a-z0-9_]+$/'
         ]);
 
         $code = $request->input('code');

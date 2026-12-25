@@ -99,6 +99,8 @@
     "Current product is sold out": "當前商品已售罄",
     "There are too many password errors, please try again after :minute minutes.": "密碼錯誤次數過多，請 :minute 分鐘後再試",
     "Reset failed, Please try again later": "重置失敗，請稍後再試",
+    "Too many incorrect codes, please try again later": "驗證碼錯誤次數過多，請稍後再試",
+    "Mail login is not available, please contact support": "暫時無法使用郵件登入，請聯絡客服",
     "Subscribe": "訂閱資訊",
     "User Information": "用戶資訊",
     "Username": "用戶名",
