@@ -77,7 +77,7 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         ];
     }
 
-    public function notify($params): array|bool
+    public function notify($params): array|string|bool
     {
         $payload = request()->getContent();
         if (!Helper::validSignature(
@@ -100,6 +100,9 @@ class Plugin extends AbstractPlugin implements PaymentInterface
             throw new ApiException('Payment Timed Out or Error');
         }
         $paid = $status >= 100 || $status === 2;
+        if ($status === 0 && (float) ($ipn['received_amount'] ?? 0) <= 0) {
+            return 'IPN OK: waiting for the buyer';
+        }
 
         return [
             'trade_no' => $ipn['item_number'],

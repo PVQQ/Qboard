@@ -12,6 +12,7 @@ use App\Services\Plugin\HookManager;
 use App\Services\Plugin\PluginManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
@@ -23,6 +24,16 @@ class GatewayNotificationTest extends TestCase
     use RefreshDatabase;
 
     private Order $order;
+    private array $reported = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Cache::flush();
+        HookManager::register('payment.notify.unapplied', function (array $payment) {
+            $this->reported[] = [$payment['channel'], $payment['amount'], $payment['order']->trade_no, $payment['reference']];
+        });
+    }
 
     private function gateway(string $plugin, string $method, array $config): void
     {
@@ -65,7 +76,8 @@ class GatewayNotificationTest extends TestCase
     private function coinbase(string $type, string $secret = 'webhook-key'): TestResponse
     {
         $body = json_encode(['event' => [
-            'id' => 'event-1', 'type' => $type, 'data' => ['metadata' => ['outTradeNo' => 'ORDER001']],
+            'id' => "event of $type", 'type' => $type,
+            'data' => ['code' => 'CHARGE1', 'metadata' => ['outTradeNo' => 'ORDER001']],
         ]]);
 
         return $this->deliver('Coinbase', $body, [
@@ -86,7 +98,10 @@ class GatewayNotificationTest extends TestCase
 
         $this->coinbase('charge:confirmed')->assertOk();
         $this->assertOpened(true);
-        $this->assertSame('event-1', $this->order->fresh()->callback_no);
+        $this->assertSame('CHARGE1', $this->order->fresh()->callback_no);
+        // A later event about the same charge is not a second payment.
+        $this->coinbase('charge:resolved')->assertOk();
+        $this->assertSame([], $this->reported);
     }
 
     public function test_a_gateway_without_a_webhook_key_accepts_nothing(): void
@@ -96,13 +111,17 @@ class GatewayNotificationTest extends TestCase
         $this->assertOpened(false);
     }
 
-    private function btcpay(string $status, string $amount = '10.50', string $currency = 'USD'): TestResponse
-    {
+    private function btcpay(
+        string $status,
+        string $amount = '10.50',
+        string $currency = 'USD',
+        string $additionalStatus = 'None',
+    ): TestResponse {
         Http::swap(new \Illuminate\Http\Client\Factory());
         Http::preventStrayRequests()->fake([
             'pay.example.test/api/v1/stores/store/invoices/invoice-1' => Http::response([
                 'id' => 'invoice-1', 'status' => $status, 'metadata' => ['orderId' => 'ORDER001'],
-                'amount' => $amount, 'currency' => $currency,
+                'amount' => $amount, 'currency' => $currency, 'additionalStatus' => $additionalStatus,
             ], $status === 'unreachable' ? 503 : 200),
         ]);
         $body = json_encode(['type' => 'Invoice' . $status, 'invoiceId' => 'invoice-1']);
@@ -154,19 +173,69 @@ class GatewayNotificationTest extends TestCase
     public function test_the_wait_for_a_payment_ends_after_a_day_and_late_money_is_reported(): void
     {
         $this->btcpayGateway();
-        $reported = [];
-        HookManager::register('payment.notify.unapplied', function (array $payment) use (&$reported) {
-            $reported[] = [$payment['channel'], $payment['amount'], $payment['order']->trade_no, $payment['reference']];
-        });
         $this->order->forceFill(['created_at' => time() - 3 * 3600])->save();
         $this->btcpay('Processing')->assertOk();
         $this->order->refresh()->update(['payment_attempt' => ['expires_at' => time() - 1]]);
         (new OrderHandleJob('ORDER001'))->handle();
         $this->assertSame(Order::STATUS_CANCELLED, (int) $this->order->fresh()->status);
 
+        // BTCPay can repeat a notice.
+        $this->btcpay('Settled')->assertOk();
         $this->btcpay('Settled')->assertOk();
         $this->assertSame(Order::STATUS_CANCELLED, (int) $this->order->fresh()->status);
-        $this->assertSame([['BTCPay', 'USD 10.50', 'ORDER001', 'invoice-1']], $reported);
+        $this->assertSame([['BTCPay', 'USD 10.50', 'ORDER001', 'invoice-1']], $this->reported);
+    }
+
+    public function test_a_payment_on_its_way_keeps_the_order_when_the_buyer_tries_another_channel(): void
+    {
+        $this->btcpayGateway();
+        $this->order->forceFill(['created_at' => time() - 3 * 3600])->save();
+        $this->btcpay('Processing')->assertOk();
+
+        $manager = app(PluginManager::class);
+        $manager->install('epay');
+        $manager->enable('epay');
+        $manager->initializeEnabledPlugins();
+        $epay = Payment::create(['payment' => 'EPay', 'name' => 'EPay', 'uuid' => 'epay', 'enable' => true, 'config' => [
+            'url' => 'https://pay.example.test', 'pid' => '1000', 'key' => 'epay-secret', 'type' => 'alipay',
+        ]]);
+        $this->order->payment_id = $epay->id;
+        $this->epayLink(null);
+        (new OrderHandleJob('ORDER001'))->handle();
+        $this->post('/api/v1/guest/payment/notify/EPay/epay', $this->signedEpay())->assertOk();
+        $this->assertOpened(true);
+        $this->assertSame([], $this->reported);
+
+        // The first payment arrives as well. The buyer has paid twice.
+        $this->btcpay('Settled')->assertOk();
+        $this->assertSame([['BTCPay', 'USD 10.50', 'ORDER001', 'invoice-1']], $this->reported);
+    }
+
+    public function test_a_payment_refused_because_of_an_unfinished_stripe_payment_is_reported(): void
+    {
+        $this->btcpayGateway();
+        $this->order->update(['payment_attempt' => ['id' => 'attempt', 'state' => 'processing', 'session' => 'cs_1']]);
+        $this->btcpay('Settled')->assertStatus(400);
+        $this->assertOpened(false);
+        $this->assertSame([['BTCPay', 'USD 10.50', 'ORDER001', 'invoice-1']], $this->reported);
+    }
+
+    public function test_btcpay_payments_after_the_deadline_are_reported(): void
+    {
+        $this->btcpayGateway();
+        $this->btcpay('Expired')->assertOk();
+        $this->assertSame([], $this->reported);
+        $this->btcpay('Expired', additionalStatus: 'PaidLate')->assertOk();
+        $this->assertOpened(false);
+        $this->assertSame([['BTCPay', 'USD 10.50 (PaidLate)', 'ORDER001', 'invoice-1']], $this->reported);
+    }
+
+    public function test_a_failing_notice_does_not_affect_the_payment_message(): void
+    {
+        $this->btcpayGateway();
+        HookManager::register('payment.notify.unapplied', fn () => throw new \RuntimeException('Telegram is away'), 1);
+        $this->order->update(['status' => Order::STATUS_CANCELLED]);
+        $this->btcpay('Settled')->assertOk();
     }
 
     public function test_a_pending_payment_does_not_touch_a_stripe_checkout(): void
@@ -219,8 +288,19 @@ class GatewayNotificationTest extends TestCase
         $this->epayGateway();
         $this->epay(['sign' => md5('wrong')] + $this->signedEpay())->assertUnprocessable();
         $this->assertOpened(false);
-        $this->epay($this->signedEpay())->assertOk()->assertSee('success');
+        // Some panels send unused fields without a value. They leave them out of the signature.
+        $this->epay($this->signedEpay() + ['param' => ''])->assertOk()->assertSee('success');
         $this->assertOpened(true);
+    }
+
+    public function test_a_second_epay_payment_for_the_same_order_is_reported(): void
+    {
+        $this->epayGateway();
+        $this->epay($this->signedEpay())->assertOk();
+        $this->epay($this->signedEpay())->assertOk();
+        $this->assertSame([], $this->reported);
+        $this->epay($this->signedEpay(['trade_no' => '2026122500002']))->assertOk()->assertSee('success');
+        $this->assertSame([['EPay', 'USD 10.50', 'ORDER001', '2026122500002']], $this->reported);
     }
 
     public function test_the_return_address_keeps_the_domain_the_buyer_came_from(): void
@@ -303,6 +383,15 @@ class GatewayNotificationTest extends TestCase
         $this->coinPayments()->assertOk()->assertSee('IPN OK');
         $this->assertOpened(true);
         $this->coinPayments()->assertOk();
+    }
+
+    public function test_coinpayments_holds_the_order_only_when_money_is_on_its_way(): void
+    {
+        $this->coinPaymentsGateway();
+        $this->coinPayments(['status' => '0', 'received_amount' => '0'])->assertOk()->assertSee('IPN OK');
+        $this->assertNull($this->order->fresh()->payment_attempt);
+        $this->coinPayments(['status' => '1'])->assertOk()->assertSee('IPN OK');
+        $this->assertGreaterThan(time() + 80000, $this->order->fresh()->payment_attempt['expires_at']);
     }
 
     public function test_coinpayments_accepts_a_page_that_was_opened_before_switching_channel(): void

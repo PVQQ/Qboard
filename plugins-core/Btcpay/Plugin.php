@@ -97,15 +97,16 @@ class Plugin extends AbstractPlugin implements PaymentInterface
 
         // BTCPay reports every step of an invoice, starting with its creation. Only "Settled" is money received.
         $invoice = $this->api()->get($this->invoicesUrl() . '/' . rawurlencode($invoiceId))->throw()->json();
-        $confirm = match ($invoice['status'] ?? null) {
-            'Settled' => GatewayPayment::received(
-                'BTCPay',
-                (int) $this->getConfig('id'),
-                $invoiceId,
-                Helper::siteCurrency(),
-                ['amount' => $invoice['amount'] ?? null, 'currency' => $invoice['currency'] ?? null]
+        $status = $invoice['status'] ?? null;
+        $problem = $invoice['additionalStatus'] ?? null;
+        $price = ['amount' => $invoice['amount'] ?? null, 'currency' => $invoice['currency'] ?? null];
+        $confirm = match (true) {
+            $status === 'Settled' => GatewayPayment::received(
+                'BTCPay', (int) $this->getConfig('id'), $invoiceId, Helper::siteCurrency(), $price
             ),
-            'Processing' => GatewayPayment::pending(),
+            $status === 'Processing' => GatewayPayment::pending(),
+            $status === 'Expired' && in_array($problem, ['PaidLate', 'PaidPartial'], true)
+                => GatewayPayment::unusable('BTCPay', $invoiceId, $price, $problem),
             default => null,
         };
         if (!$confirm || !isset($invoice['metadata']['orderId'])) {

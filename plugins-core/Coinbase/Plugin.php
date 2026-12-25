@@ -91,11 +91,13 @@ class Plugin extends AbstractPlugin implements PaymentInterface
 
         // Coinbase also reports charges that were only created, are still pending or have failed.
         $event = json_decode($payload, true)['event'] ?? [];
+        // One charge has several events, so the charge identifies the payment.
+        $charge = (string) ($event['data']['code'] ?? $event['data']['id'] ?? $event['id'] ?? '');
         $confirm = match ($event['type'] ?? null) {
             'charge:confirmed', 'charge:resolved' => GatewayPayment::received(
                 'Coinbase',
                 (int) $this->getConfig('id'),
-                (string) $event['id'],
+                $charge,
                 Helper::siteCurrency(),
                 $event['data']['pricing']['local'] ?? null
             ),
@@ -108,7 +110,7 @@ class Plugin extends AbstractPlugin implements PaymentInterface
 
         return [
             'trade_no' => $event['data']['metadata']['outTradeNo'],
-            'callback_no' => $event['id'],
+            'callback_no' => $charge,
             'confirm' => $confirm,
         ];
     }

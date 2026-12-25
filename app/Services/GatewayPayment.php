@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Order;
 use App\Services\Plugin\HookManager;
 use DomainException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -17,9 +18,10 @@ final class GatewayPayment
     private const CONFIRMATION_TIME = 86400;
 
     /**
-     * The money has arrived.
+     * The money has arrived. The owner is told if it cannot open the order.
      *
-     * @param array{amount: mixed, currency: mixed}|null $price what the buyer paid, or null if the gateway does not say
+     * @param string $reference identifies this payment, also when the gateway repeats its message
+     * @param array{amount: mixed, currency: mixed}|null $price what the buyer paid, or null if the plugin checked it
      */
     public static function received(
         string $channel,
@@ -32,21 +34,24 @@ final class GatewayPayment
             // The buyer may have opened this page before choosing another channel with another fee.
             $due = $order->total_amount
                 + ((int) $order->payment_id === $channelId ? (int) $order->handling_amount : 0);
-            if ($price !== null && (strcasecmp((string) $price['currency'], $currency) !== 0
-                || round((float) $price['amount'] * 100) < $due)) {
-                throw new DomainException("$channel currency or total mismatch");
+            $amount = $price ? self::amount($price) : self::amount(['amount' => $due / 100, 'currency' => $currency]);
+
+            if ((int) $order->status !== Order::STATUS_PENDING) {
+                // Cancelled, or paid before with another payment.
+                if ($order->callback_no !== $reference) {
+                    self::report($order, $channel, $reference, $amount);
+                }
+                return true;
             }
-            if ($order->awaitingPaymentResult()) {
-                throw new DomainException('Waiting for payment confirmation');
-            }
-            if ((int) $order->status === Order::STATUS_CANCELLED) {
-                Log::warning('A payment arrived for a cancelled order', [
-                    'order_id' => $order->id, 'channel' => $channel, 'reference' => $reference,
-                ]);
-                HookManager::call('payment.notify.unapplied', [
-                    'channel' => $channel, 'order' => $order, 'reference' => $reference,
-                    'amount' => sprintf('%s %.2f', $currency, $due / 100),
-                ]);
+            $refusal = match (true) {
+                $price && (strcasecmp((string) $price['currency'], $currency) !== 0
+                    || round((float) $price['amount'] * 100) < $due) => 'currency or total mismatch',
+                $order->awaitingPaymentResult() => 'another payment is still being confirmed',
+                default => null,
+            };
+            if ($refusal) {
+                self::report($order, $channel, $reference, $amount);
+                throw new DomainException("$channel: $refusal");
             }
 
             return true;
@@ -57,14 +62,51 @@ final class GatewayPayment
     public static function pending(): \Closure
     {
         return function (Order $order): bool {
-            $attempt = $order->payment_attempt ?? [];
             // Leave the state of a Stripe checkout alone.
-            if ((int) $order->status === Order::STATUS_PENDING && array_diff(array_keys($attempt), ['expires_at']) === []) {
+            if ((int) $order->status === Order::STATUS_PENDING && !isset($order->payment_attempt['state'])) {
                 $order->payment_attempt = ['expires_at' => time() + self::CONFIRMATION_TIME];
                 $order->saveOrFail();
             }
 
             return false;
         };
+    }
+
+    /** Money has arrived, but too late or too little of it. The owner has to decide. */
+    public static function unusable(string $channel, string $reference, array $price, string $reason): \Closure
+    {
+        return function (Order $order) use ($channel, $reference, $price, $reason): bool {
+            if ($order->callback_no !== $reference) {
+                self::report($order, $channel, $reference, self::amount($price) . " ($reason)");
+            }
+
+            return false;
+        };
+    }
+
+    private static function amount(array $price): string
+    {
+        return sprintf('%s %.2f', $price['currency'] ?? '', $price['amount'] ?? 0);
+    }
+
+    private static function report(Order $order, string $channel, string $reference, string $amount): void
+    {
+        Log::warning('A payment was not applied to its order', [
+            'order_id' => $order->id, 'channel' => $channel, 'reference' => $reference, 'amount' => $amount,
+        ]);
+        // The order is locked here, and a slow notice must not hold it. So notify after the response.
+        app()->terminating(function () use ($order, $channel, $reference, $amount): void {
+            // Gateways repeat their messages. Report each payment once.
+            if (!Cache::add("payment_unapplied:$channel:$reference", 1, now()->addWeek())) {
+                return;
+            }
+            try {
+                HookManager::call('payment.notify.unapplied', [
+                    'order' => $order, 'channel' => $channel, 'reference' => $reference, 'amount' => $amount,
+                ]);
+            } catch (\Throwable $e) {
+                Log::error($e);
+            }
+        });
     }
 }
