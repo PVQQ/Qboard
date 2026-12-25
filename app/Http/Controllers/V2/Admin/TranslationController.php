@@ -139,13 +139,14 @@ class TranslationController extends Controller
         return $this->success(true);
     }
 
-    /** Throws a translation away and starts a new one. */
+    /** Starts a new translation. One that is only outdated stays until the new one is there. */
     public function renew(Request $request)
     {
         $source = $this->source($request);
         $request->validate(['language' => ['required', Rule::in(TranslationService::LANGUAGES)]]);
         Translation::query()->where('type', $source->type)->where('item', $source->item)
-            ->where('language', $request->input('language'))->delete();
+            ->where('language', $request->input('language'))
+            ->where(fn ($query) => $query->where('edited', true)->orWhere('source_hash', $source->hash()))->delete();
         $this->translations->forgetProblem();
         $this->translations->start();
 

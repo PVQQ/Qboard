@@ -129,7 +129,7 @@ function BoardTranslations({type, item, variables, membersOnly}) {
             el('span', {style:{minWidth:'5.5rem'}}, boardLanguages[row.language] || row.language),
             el('span', {className:'flex-1 text-xs text-muted-foreground'}, state(row)),
             row.title != null && el(Lf, {type:'button', variant:'ghost', size:'sm', className:'h-7 text-xs', onClick:() => setEditing(row)}, boardText('查看并修改', 'View and edit', 'Открыть')),
-            settings.provider && (row.edited || row.failed > 0) && el(Lf, {type:'button', variant:'ghost', size:'sm', className:'h-7 text-xs', disabled:busy,
+            settings.provider && (row.edited || row.failed > 0 || (settings.problem && !row.current)) && el(Lf, {type:'button', variant:'ghost', size:'sm', className:'h-7 text-xs', disabled:busy,
                 onClick:() => (!row.edited || window.confirm(boardText('重新翻译会覆盖你的修改，确定吗？', 'A new translation replaces your changes. Go on?', 'Новый перевод заменит ваши правки. Продолжить?'))) && renew(row.language)},
                 boardText('重新翻译', 'Translate again', 'Перевести заново')))))
             : el('p', {className:'text-xs text-muted-foreground'}, boardText('尚未设置翻译服务，其他语言的用户会看到原文。', 'Translation is not set up. Members with other languages see the original.', 'Перевод не настроен. Участники с другим языком видят оригинал.')),
