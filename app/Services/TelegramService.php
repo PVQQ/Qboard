@@ -7,6 +7,7 @@ use App\Jobs\SendTelegramJob;
 use App\Models\User;
 use App\Services\Plugin\HookManager;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -14,11 +15,12 @@ class TelegramService
 {
     protected PendingRequest $http;
     protected string $apiUrl;
+    protected string $botToken;
 
     public function __construct(?string $token = null)
     {
-        $botToken = admin_setting('telegram_bot_token', $token);
-        $this->apiUrl = "https://api.telegram.org/bot{$botToken}/";
+        $this->botToken = (string) admin_setting('telegram_bot_token', $token);
+        $this->apiUrl = "https://api.telegram.org/bot{$this->botToken}/";
 
         $this->http = Http::timeout(30)
             ->retry(3, 1000)
@@ -148,13 +150,17 @@ class TelegramService
             return $data;
 
         } catch (\Exception $e) {
+            // Connection errors quote the full address, which contains the bot token.
+            $error = $this->botToken === '' ? $e->getMessage()
+                : str_replace($this->botToken, '[hidden]', $e->getMessage());
             Log::error('Telegram API 请求失败', [
                 'method' => $method,
-                'params' => $params,
-                'error' => $e->getMessage(),
+                // The webhook address contains the password for calling it.
+                'params' => Arr::except($params, 'url'),
+                'error' => $error,
             ]);
 
-            throw new ApiException("Telegram 服务错误: {$e->getMessage()}");
+            throw new ApiException("Telegram 服务错误: {$error}");
         }
     }
 }

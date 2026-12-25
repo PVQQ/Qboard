@@ -83,8 +83,14 @@ class Plugin extends AbstractPlugin implements PaymentInterface
         if (!is_string($secret) || trim($secret) === '' || !is_array($params)) {
             return false;
         }
-        foreach ($params as $value) {
-            if (!is_string($value) && !is_int($value)) {
+        // Some panels send unused fields without a value. Those are not part of the signature.
+        $params = array_filter($params, fn ($value) => $value !== null);
+        // The signed text is not encoded, and buyers see a valid signature in their own payment link.
+        // Refuse anything that could turn that link into a callback.
+        foreach ($params as $name => $value) {
+            if ((!is_string($value) && !is_int($value)) || str_contains((string) $value, '&')
+                || !preg_match('/^[a-z0-9_]+$/iD', (string) $name)
+                || in_array(strtolower($name), ['return_url', 'notify_url'], true)) {
                 return false;
             }
         }

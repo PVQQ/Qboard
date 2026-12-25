@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Models\Payment;
 use App\Services\Plugin\PluginManager;
 use App\Services\Plugin\HookManager;
+use App\Utils\Helper;
 
 class PaymentService
 {
@@ -76,7 +77,13 @@ class PaymentService
         }
         if (!$this->config['enable'])
             throw new ApiException('gate is not enable');
-        return $this->payment->notify($params);
+        $result = $this->payment->notify($params);
+        if (is_array($result) && isset($result['trade_no'], $result['callback_no'])) {
+            $result['confirm'] ??= GatewayPayment::received(
+                $this->method, (int) $this->config['id'], (string) $result['callback_no'], Helper::siteCurrency(), null
+            );
+        }
+        return $result;
     }
 
     public function pay($order)

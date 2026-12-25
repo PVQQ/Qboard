@@ -22,9 +22,10 @@ add_safe_directory "$repo_root"
 add_safe_directory "$repo_root/public/assets/admin"
 
 git fetch --all && git reset --hard origin/main && git pull origin main
-rm -rf composer.lock composer.phar
+rm -rf composer.phar
 wget https://github.com/composer/composer/releases/latest/download/composer.phar -O composer.phar
-php composer.phar update -vvv
+# Install the locked versions. CI audits those, not whatever is newest today.
+php composer.phar install -vvv
 git submodule update --init --recursive --force
 php artisan xboard:update || exit $?
 
