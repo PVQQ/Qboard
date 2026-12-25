@@ -8,7 +8,7 @@ const button = `<button onclick="copy('{{subscribeUrl}}')">Copy link</button>`;
 const article = ['Title', '=====', '', '- a', '- b', '', '![Settings](https://example.com/a.png "Hint")', '', '|a|b|', '|-|-|', '|1|2|', '', '```yaml', 'url: {{subscribeUrl}}', '```', '',
     '[Import](clash://install-config?url={{urlEncodeSubscribeUrl}}&name={{siteName}})', '', '<!--access start-->', '', 'For members_only_text', '', '<!--access end-->', '', button, '', html, '', 'Last line'].join('\n');
 const articles = [{id:1, title:'Old', body:article}, {id:2, title:'Html', body:[html, button, 'Red <span style="color:red">text</span>'].join('\n\n')}]
-    .map(item => ({...item, category:'Start', language:'zh-CN', show:true, updated_at:1766600000}));
+    .map(item => ({...item, category:'Start', language:'zh-CN', show:true, translate:false, updated_at:1766600000}));
 const features = JSON.stringify([{feature:'Games', support:true}, {feature:'Router', support:false}]);
 const plan = {id:1, name:'Starter', tags:[], show:true, sell:true, renew:true, transfer_enable:100, prices:{monthly:5}, content:features, group:{id:1, name:'Basic'}, group_id:1};
 const saved = [], pictures = [];
