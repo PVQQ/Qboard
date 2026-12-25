@@ -8,7 +8,7 @@ function BoardPlanName({plan}) {
         device_limit ? device_limit + boardText(' 台设备', device_limit === 1 ? ' device' : ' devices', ' устр.') : boardText('不限设备', 'any devices', 'любое число устройств'),
     ];
     const seats = capacity_limit == null ? null : boardText('名额 ', 'Seats ', 'Мест ') + (active_users_count || 0) + ' / ' + capacity_limit;
-    return el('div', {className:'whitespace-nowrap'}, el('div', {style:{maxWidth:'18rem', whiteSpace:'normal', overflowWrap:'anywhere'}}, name),
+    return el('div', {className:'whitespace-nowrap', style:{minWidth:'10rem'}}, el('div', {style:{maxWidth:'18rem', whiteSpace:'normal', overflowWrap:'anywhere'}}, name),
         [limits.join(', '), group && boardText('权限组 ', 'Group ', 'Группа ') + group.name, tags?.join(', '), seats].filter(Boolean).map((line, index) =>
             el('div', {key:index, className:'text-xs font-normal text-muted-foreground', style:{maxWidth:'15rem', whiteSpace:'normal'}}, line)));
 }

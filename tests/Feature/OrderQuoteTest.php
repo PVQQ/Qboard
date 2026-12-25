@@ -98,6 +98,24 @@ class OrderQuoteTest extends TestCase
         $this->assertSame([300, 700], array_values(array_intersect_key($this->order('quote', $plan), ['balance' => 0, 'total' => 0])));
     }
 
+    public function test_a_plan_closed_for_new_buyers_can_only_be_renewed(): void
+    {
+        $plan = $this->plan('Starter', 5);
+        $plan->update(['sell' => 0]);
+        $request = ['plan_id' => $plan->id, 'period' => 'month_price'];
+        $this->member();
+        foreach (['quote', 'save'] as $action) {
+            $this->postJson("/api/v1/user/order/$action", $request)->assertStatus(400);
+        }
+        $this->assertSame(0, Order::count());
+
+        $this->user->update(['plan_id' => $plan->id, 'expired_at' => time() + 86400]);
+        Sanctum::actingAs($this->user->refresh());
+        $this->order('quote', $plan);
+        $this->order('save', $plan);
+        $this->assertSame([Order::TYPE_RENEWAL], Order::pluck('type')->all());
+    }
+
     public function test_a_quote_refuses_what_an_order_refuses(): void
     {
         $plan = $this->plan('Starter', 10);

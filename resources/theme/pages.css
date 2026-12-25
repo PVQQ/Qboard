@@ -75,7 +75,7 @@ footer.qb-policies { margin-top: 28px; color: var(--muted); }
 .qb :is(.qb-sheet, .qb-included) :is(.markdown-body ul, .qb-features) > li { position: relative; margin: 0; padding-inline-start: 22px; }
 .qb :is(.qb-sheet, .qb-included) :is(.markdown-body ul, .qb-features) > li::before { content: ''; position: absolute; inset-inline-start: 3px; top: .42em; width: 10px; height: 5px; border: solid var(--accent); border-width: 0 0 2px 2px; rotate: -45deg; }
 .qb .qb-features > li.is-missing { color: var(--muted); text-decoration: line-through; }
-.qb .qb-features > li.is-missing::before { top: .7em; height: 0; border-width: 0 0 2px; border-color: var(--muted); rotate: none; }
+.qb :is(.qb-sheet, .qb-included) .qb-features > li.is-missing::before { top: .7em; height: 0; border-width: 0 0 2px; border-color: var(--muted); rotate: none; }
 
 /* Checkout */
 .qb-checkout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }

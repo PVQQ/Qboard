@@ -117,6 +117,9 @@ async function member(test, {info = user, orders = [], signedIn = true, articles
         assert.match(await row('Starter').innerText(), /Popular[\s\S]*Your plan until[\s\S]*100 GB a month[\s\S]*Up to 100 Mbps\s+1 device[\s\S]*\$5\.00 a month[\s\S]*Renew/);
         assert.match(await row('Pack').innerText(), /100 GB in total[\s\S]*\$30\.00/);
         assert.equal(await row('Premium').locator('.is-missing').innerText(), 'Router');
+        // A dash instead of the check mark
+        const mark = selector => row('Premium').locator(selector).evaluate(item => getComputedStyle(item, '::before').borderLeftWidth);
+        assert.deepEqual([await mark('li:not(.is-missing)'), await mark('.is-missing')], ['2px', '0px']);
         await page.getByText('1 year').click();
         assert.match(await row('Starter').innerText(), /\$4\.17 a month\s+\$50\.00 for 1 year\s*Save 16%/);
         // Not sold for a year, so it keeps its own price.

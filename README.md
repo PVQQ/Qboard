@@ -2,6 +2,26 @@
 
 Qboard 是基于 [Xboard](https://github.com/cedar2025/Xboard) 的订阅管理面板。你可以给用户分配套餐和节点，按节点核对流量，用 Stripe 收款。
 
+**[使用手册](https://pvqq.github.io/Qboard/)**：安装、升级、收款、节点和排错，带截图和搜索。
+
+[![套餐页，三个套餐并排比较，可以切换付款周期](docs/images/plans.webp)](docs/plans.md)
+
+## 界面
+
+| 下单时由服务器计算总价 | 按标题跳转、一键复制的使用文档 |
+| --- | --- |
+| [![下单页，选择周期并使用优惠码](docs/images/checkout.webp)](docs/plans.md) | [![使用文档，右侧是目录](docs/images/guide.webp)](docs/content.md) |
+
+用户端页面适应手机屏幕，支持深色模式和八种语言。
+
+[![手机上的套餐页、下单页和使用文档](docs/images/mobile.webp)](docs/plans.md)
+
+| 后台首页 | 文章、公告、套餐和条款的可视化编辑器 |
+| --- | --- |
+| [![后台首页，显示收入、用户和流量](docs/images/admin-dashboard.webp)](docs/first-steps.md) | [![可视化编辑器](docs/images/admin-guide.webp)](docs/content.md) |
+| **节点状态、倍率和流量** | **套餐内容逐项标明** |
+| [![节点列表](docs/images/admin-nodes.webp)](docs/nodes.md) | [![套餐的功能列表](docs/images/admin-plan-features.webp)](docs/plans.md) |
+
 **已有站点请先用备份试迁。** 当前版本仍在开发，尚未完成生产环境的迁移验证。请保留原站点、数据库和密钥，等试迁和回退都验证通过后再切换。
 
 ## 安装与升级
@@ -9,8 +29,9 @@ Qboard 是基于 [Xboard](https://github.com/cedar2025/Xboard) 的订阅管理�
 | 使用场景 | 操作指南 |
 | --- | --- |
 | 已有 Xboard | [Docker Compose、分离部署和源码升级](docs/xboard-upgrade.md) · [1Panel 迁移](docs/1panel-migration.md) |
-| 全新站点 | [Docker 快速安装](docs/docker.md) |
-| 节点通知、登录提醒和到期提醒 | [Telegram 设置](plugins-core/Telegram/README.md) |
+| 全新站点 | [Docker 快速安装](docs/docker.md) · [开站设置](docs/first-steps.md) |
+| 节点通知、登录提醒和到期提醒 | [Telegram 通知](docs/telegram.md) |
+| 备份、更新和常见问题 | [维护与排错](docs/maintenance.md) |
 
 已有站点请保留原 `.env`、`APP_KEY`、数据库和持久化目录。先运行 `php artisan qboard:preflight` 检查节点，再按部署方式升级。不要在旧站执行安装命令。
 
@@ -22,7 +43,11 @@ Qboard 是基于 [Xboard](https://github.com/cedar2025/Xboard) 的订阅管理�
 
 Qboard 只保留独立节点。原「服务器管理」中的机器令牌、批量部署和主机负载监控已移除。用同一台服务器跑多个独立节点不受影响。
 
+[连接节点](docs/nodes.md)
+
 ## 流量对账
+
+[<img src="docs/images/admin-traffic.webp" alt="点开节点，查看用量最多的用户" width="520">](docs/traffic-detail.md)
 
 - **某个节点的流量突然升高**，在仪表盘点节点名，查看同一时段内哪些用户用得最多。
 - **用户问额度扣在哪里**，点用户邮箱，按节点查看实际流量和扣费流量。比如用户在两倍倍率的节点用了 1 GB，套餐会扣 2 GB。
@@ -38,13 +63,13 @@ Qboard 只保留独立节点。原「服务器管理」中的机器令牌、批�
 
 支付渠道配置好后，用测试订单检查付款、通知和套餐开通。再重发一次相同的付款通知，确认同一笔订单只开通一次。
 
-[站点币种](docs/admin-currency.md) · [Stripe Checkout](docs/stripe.md)
+[站点币种](docs/admin-currency.md) · [Stripe Checkout](docs/stripe.md) · [其他支付渠道](docs/payments.md)
 
-## 使用文档和条款
+## 套餐、使用文档和条款
 
 文章、公告、套餐和条款都在独立的页面中用可视化编辑器编写。一篇文章只需写一次，使用其他语言的用户可以用浏览器翻译。服务条款、隐私政策和退款政策也在后台编写，由站点直接提供页面，并在注册和下单时显示链接。
 
-[文章、语言和条款](docs/content.md) · [套餐、下单和文档页面](docs/member-pages.md)
+[套餐和下单](docs/plans.md) · [文章、公告和条款](docs/content.md)
 
 ## 从已有站点迁移
 

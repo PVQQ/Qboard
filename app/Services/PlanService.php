@@ -149,7 +149,8 @@ class PlanService
 
     protected function validatePlanAvailability(User $user): void
     {
-        if ((!$this->plan->show && !$this->plan->renew) || (!$this->plan->show && $user->plan_id !== $this->plan->id)) {
+        $isNew = $user->plan_id !== $this->plan->id;
+        if ((!$this->plan->show && !$this->plan->renew) || ($isNew && (!$this->plan->show || !$this->plan->sell))) {
             throw new ApiException(__('This subscription has been sold out, please choose another subscription'));
         }
 
