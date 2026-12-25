@@ -109,21 +109,18 @@ After configuration, start the services:
 docker compose up -d
 ```
 
-6. Start Services:
-```bash
-docker compose up -d
-```
-
 ## 4. Version Update
 
+Back up the database, configuration and persistent data, then rehearse on isolated copies. Stop writes before switching the image. For the single-service template:
+
 ```bash
-docker compose pull && docker compose up -d
+docker compose pull xboard &&
+docker compose up -d --no-deps --force-recreate xboard
+docker compose logs --tail=120 xboard
+docker compose exec -T xboard php artisan migrate:status
 ```
 
-The container always runs `php artisan xboard:update` (migrate + plugin install + version cache + theme refresh) on boot, so no extra command is required.
-
-> **Using a `compose.yaml` from before 2026-04-19?** That template did not auto-run `xboard:update` on container start, so use the following command to upgrade instead:
-> ```bash
+The default entrypoint runs the updater when the mounted `.env` contains `INSTALLED=true` or `INSTALLED=1`. For custom mounts, split services or a rollback, follow the [migration guide](../../xboard-upgrade.md).bash
 > docker compose pull && docker compose run -it --rm web php artisan xboard:update && docker compose up -d
 > ```
 
@@ -133,4 +130,4 @@ The container always runs `php artisan xboard:update` (migrate + plugin install 
 - Service restart is required after code modifications
 - SSL certificate configuration is recommended for secure access
 
-> The node will automatically detect WebSocket availability during handshake. No extra configuration is needed on the node side. 
+> Set ENABLE_WS_SERVER=true and proxy /ws if your nodes require WebSocket. 

@@ -9,6 +9,10 @@ Qboard 沿用 Xboard 的数据库和 `xboard:update` 命令。首次切换请保
 | 多个应用容器 | [分离部署](#分离部署) |
 | Git、宝塔 PHP、手动部署 | [新目录部署](#源码部署) |
 
+## 已验证的范围
+
+[迁移测试](https://github.com/PVQQ/Qboard/actions/workflows/xboard-upgrade.yml) 使用 [Xboard d826a3b](https://github.com/cedar2025/Xboard/tree/d826a3b32f73bde24acce2a3ab033c6538ce121d) 的迁移文件分别创建 MySQL 8.4 和 SQLite 数据库，写入一名测试用户，连续执行两次升级，核对密码哈希、UUID、订阅令牌、余额、流量和到期时间。其他版本、真实节点、自装插件和支付网关仍需在副本上验证。
+
 ## 先检查旧站
 
 - 需要统一节点表 `v2_server`。还在按协议分表的旧站，请先在副本上通过兼容的 Xboard 版本完成合表。V2board 导入是另一条迁移路径。
