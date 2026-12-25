@@ -1,0 +1,246 @@
+// The visual editor of the admin panel. resources/admin/editor.js loads it when a form needs it.
+import {CrepeBuilder} from '@milkdown/crepe/builder';
+import {blockEdit} from '@milkdown/crepe/feature/block-edit';
+import {cursor} from '@milkdown/crepe/feature/cursor';
+import {imageBlock} from '@milkdown/crepe/feature/image-block';
+import {linkTooltip} from '@milkdown/crepe/feature/link-tooltip';
+import {listItem} from '@milkdown/crepe/feature/list-item';
+import {placeholder} from '@milkdown/crepe/feature/placeholder';
+import {table} from '@milkdown/crepe/feature/table';
+import {topBar} from '@milkdown/crepe/feature/top-bar';
+import {editorViewCtx, parserCtx} from '@milkdown/kit/core';
+import {uploadConfig} from '@milkdown/kit/plugin/upload';
+import {htmlSchema} from '@milkdown/kit/preset/commonmark';
+import {DOMParser as DocumentParser} from '@milkdown/kit/prose/model';
+import {Plugin, TextSelection} from '@milkdown/kit/prose/state';
+import {Decoration, DecorationSet} from '@milkdown/kit/prose/view';
+import {$prose, $view} from '@milkdown/kit/utils';
+import DOMPurify from 'dompurify';
+import {texts} from './texts.js';
+
+const START = '<!--access start-->', END = '<!--access end-->';
+const VARIABLE = /\{\{\w+\}\}/g;
+
+/** Members see this HTML as it is. Here it is only shown, without its scripts and without leaving its frame. */
+function preview(html) {
+    return DOMPurify.sanitize(html, {ALLOW_UNKNOWN_PROTOCOLS:true, FORBID_TAGS:['style', 'form', 'input', 'textarea', 'select'], FORBID_ATTR:['id', 'class']});
+}
+
+/**
+ * Turns HTML into headings, text, lists, links, pictures and tables that can be edited.
+ * What has no equivalent, such as a button that runs a script, stays a block of HTML.
+ */
+function toDocument(html, schema) {
+    const page = new DOMParser().parseFromString('<body>' + html, 'text/html');
+    const keep = value => {
+        const mark = page.createElement('span');
+        mark.dataset.type = 'html';
+        mark.dataset.value = value;
+        return mark;
+    };
+    const comments = page.createTreeWalker(page.body, NodeFilter.SHOW_COMMENT), found = [];
+    while (comments.nextNode()) found.push(comments.currentNode);
+    found.forEach(comment => comment.replaceWith(keep('<!--' + comment.data + '-->')));
+    page.body.querySelectorAll('*').forEach(element => {
+        const special = /^(script|style|iframe|video|audio|form|button|svg|details)$/i.test(element.tagName)
+            || [...element.attributes].some(({name, value}) => name.startsWith('on') || /^\s*javascript:/i.test(value));
+        if (special && page.body.contains(element)) element.replaceWith(keep(element.outerHTML));
+    });
+    return DocumentParser.fromSchema(schema).parse(page.body);
+}
+
+function htmlView(say) {
+    return $view(htmlSchema.node, () => (node, view, getPos) => {
+        const block = view.state.doc.resolve(getPos()).parent.childCount === 1;
+        const dom = document.createElement(block ? 'div' : 'span');
+        dom.contentEditable = 'false';
+        let editing = false;
+
+        const button = (label, run, hint) => {
+            const element = document.createElement('button');
+            Object.assign(element, {type:'button', textContent:label, onclick:run});
+            if (hint) element.title = hint;
+            return element;
+        };
+        const change = value => {
+            const at = getPos(), {tr} = view.state;
+            view.dispatch(value.trim() ? tr.setNodeMarkup(at, undefined, {value}) : tr.delete(at, at + node.nodeSize));
+        };
+        const makeEditable = () => {
+            const from = view.state.doc.resolve(getPos()).before();
+            const content = toDocument(node.attrs.value, view.state.schema).content;
+            view.dispatch(view.state.tr.replaceWith(from, from + view.state.doc.nodeAt(from).nodeSize, content).scrollIntoView());
+            view.focus();
+        };
+        const editCode = () => {
+            const code = document.createElement('textarea'), actions = document.createElement('div');
+            code.value = node.attrs.value;
+            code.rows = Math.min(16, code.value.split('\n').length + 1);
+            code.spellcheck = false;
+            code.setAttribute('aria-label', say.html);
+            actions.className = 'be-actions';
+            actions.append(button(say.done, () => { editing = false; code.value === node.attrs.value ? show() : change(code.value); }),
+                button(say.cancel, () => { editing = false; show(); }));
+            editing = true;
+            dom.replaceChildren(code, actions);
+            code.focus();
+        };
+        function show() {
+            const {value} = node.attrs, marker = value.replace(/\s+/g, ' ').trim();
+            dom.className = 'be-html';
+            if (marker === START || marker === END) {
+                dom.classList.add('is-access');
+                dom.textContent = marker === START ? say.accessStart : say.accessEnd;
+                return;
+            }
+            const frame = document.createElement('div');
+            frame.innerHTML = preview(value);
+            frame.querySelectorAll('a').forEach(link => { link.onclick = event => event.preventDefault(); });
+            if (!block || !(frame.textContent.trim() || frame.querySelector('img, video, table, hr'))) {
+                dom.classList.add('is-code');
+                dom.textContent = marker;
+                dom.title = say.html;
+                if (block) dom.onclick = () => { if (!editing) editCode(); };
+                return;
+            }
+            dom.onclick = null;
+            const actions = document.createElement('div');
+            actions.className = 'be-actions';
+            actions.append(button(say.makeEditable, makeEditable, say.makeEditableHint), button(say.editCode, editCode));
+            dom.replaceChildren(actions, frame);
+        }
+        show();
+        return {
+            dom,
+            update(next) {
+                if (next.type !== node.type) return false;
+                const changed = next.attrs.value !== node.attrs.value;
+                node = next;
+                if (changed && !editing) show();
+                return true;
+            },
+            stopEvent: event => editing || event.target.tagName === 'BUTTON',
+            ignoreMutation: () => true,
+        };
+    });
+}
+
+/** Marks what only members with a subscription see, and the {{variables}} that are filled in for each member. */
+const marks = $prose(() => new Plugin({props:{decorations({doc}) {
+    const found = [];
+    let members = false;
+    doc.forEach((node, at) => {
+        const value = node.childCount === 1 && node.firstChild.type.name === 'html' ? node.firstChild.attrs.value.trim() : '';
+        if (value === START) members = true;
+        if (members) found.push(Decoration.node(at, at + node.nodeSize, {class:'be-members'}));
+        if (value === END) members = false;
+    });
+    doc.descendants((node, at) => {
+        if (!node.isText) return;
+        for (const match of node.text.matchAll(VARIABLE)) {
+            found.push(Decoration.inline(at + match.index, at + match.index + match[0].length, {class:'be-variable'}));
+        }
+    });
+    return DecorationSet.create(doc, found);
+}}}));
+
+/** Calls back shortly after a change, and at once when the focus leaves the editor, before a click on Save. */
+function watch(send) {
+    let timer = null;
+    const flush = () => {
+        if (timer === null) return;
+        clearTimeout(timer);
+        timer = null;
+        send();
+    };
+    const plugin = $prose(() => new Plugin({
+        props:{handleDOMEvents:{blur() { flush(); }}},
+        view: () => ({
+            update(view, before) {
+                if (view.state.doc.eq(before.doc)) return;
+                clearTimeout(timer);
+                timer = setTimeout(flush, 150);
+            },
+            destroy: () => clearTimeout(timer),
+        }),
+    }));
+    return {plugin, flush};
+}
+
+/** Screenshots from a phone are large and can hold the place where they were taken. A new file is small and holds neither. */
+async function smaller(file) {
+    if (file.type === 'image/gif') return file;
+    const picture = await createImageBitmap(file), scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(picture.width * scale);
+    canvas.height = Math.round(picture.height * scale);
+    canvas.getContext('2d').drawImage(picture, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.88));
+    return new File([blob], 'picture.' + blob.type.split('/')[1], {type:blob.type});
+}
+
+/**
+ * @param {HTMLElement} root
+ * @param {{value:string, language:string, label:string, render:(markdown:string) => string,
+ *     upload:(file:File) => Promise<string>, onChange:(markdown:string) => void}} options
+ */
+export async function createEditor(root, {value, language, label, render, upload, onChange}) {
+    const say = texts(language);
+    const send = async file => {
+        const address = await upload(await smaller(file).catch(() => file));
+        if (!address) throw new Error('The picture was not saved.');
+        return address;
+    };
+    const crepe = new CrepeBuilder({root, defaultValue:value, preserveSource:true, tabIndent:false, ariaLabel:label, locale:say, exclude:['Footnote']});
+    crepe.addFeature(listItem).addFeature(linkTooltip).addFeature(table).addFeature(cursor)
+        .addFeature(imageBlock, {onUpload:send, resizable:false})
+        .addFeature(placeholder, {text:say.start, mode:'doc'})
+        // Member pages have no task lists.
+        .addFeature(blockEdit, {textGroup:{h5:null, h6:null}, listGroup:{taskList:null}})
+        .addFeature(topBar, {buildTopBar(builder) {
+            const {group} = builder.getGroup('list');
+            group.items = group.items.filter(item => item.key !== 'task-list');
+        }});
+    let ready = false;
+    const {plugin, flush} = watch(() => ready && onChange(crepe.getMarkdown()));
+    crepe.editor.use(htmlView(say)).use(marks).use(plugin).config(ctx => ctx.update(uploadConfig.key, options => ({
+        ...options,
+        // A picture that is pasted into an empty paragraph goes above it, so that no empty line stays before it.
+        getInsertPos(event, ctx, at) {
+            const {$from} = ctx.get(editorViewCtx).state.selection;
+            return event.type === 'paste' && $from.depth && !$from.parent.childCount ? $from.before() : at;
+        },
+    })));
+    const editor = await crepe.create();
+    ready = true;
+
+    const act = run => editor.action(ctx => { run(ctx.get(editorViewCtx), ctx); ctx.get(editorViewCtx).focus(); });
+    return {
+        flush,
+        destroy: () => crepe.destroy(),
+        insertText: text => act(view => view.dispatch(view.state.tr.insertText(text).scrollIntoView())),
+        /** Puts the selected blocks, or a new paragraph, between the two markers. */
+        insertMembersOnly: () => act((view, ctx) => {
+            const {doc, selection:{$from, $to}, schema} = view.state;
+            const from = $from.before(1), to = $to.after(1), marker = text => ctx.get(parserCtx)(text).firstChild;
+            const chosen = doc.slice(from, to).content;
+            const blocks = chosen.textBetween(0, chosen.size).trim() ? chosen : schema.nodes.paragraph.create(null, schema.text(say.accessText));
+            const {tr} = view.state;
+            tr.replaceWith(from, to, [marker(START)]).insert(from + marker(START).nodeSize, blocks);
+            tr.insert(tr.mapping.map(to), marker(END));
+            view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(from + marker(START).nodeSize + 1))).scrollIntoView());
+        }),
+        /** Whether there is HTML that makeEditable could turn into text. */
+        hasHtml() {
+            let found = false;
+            editor.action(ctx => ctx.get(editorViewCtx).state.doc.descendants(node => {
+                found ||= node.type.name === 'html' && !/^\s*(<!--|<br\s*\/?>)/.test(node.attrs.value);
+            }));
+            return found;
+        },
+        makeEditable: () => act(view => {
+            const {tr, doc, schema} = view.state;
+            view.dispatch(tr.replaceWith(0, doc.content.size, toDocument(render(crepe.getMarkdown()), schema).content));
+        }),
+    };
+}

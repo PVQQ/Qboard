@@ -15,6 +15,7 @@
       version: "{{ $version }}",
       logo: "{{ $logo }}",
       secure_path: "{{ $secure_path }}",
+      editor: { base: "/assets/editor/editor", version: "{{ substr(md5_file(public_path('assets/editor/editor.js')), 0, 12) }}" },
     };
   </script>
   @php

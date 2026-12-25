@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const admin = require('./admin-page.cjs');
 
 const now = Math.floor(Date.now() / 1000);
-const plan = (id, name, extra) => ({id, name, tags:[], content:'- Fast', transfer_enable:100, speed_limit:null, device_limit:null, reset_method:1,
+const plan = (id, name, extra) => ({id, name, tags:[], content:'- Fast', transfer_enable:100, speed_limit:null, device_limit:null, reset_method:1, renew:1,
     month_price:null, quarter_price:null, half_year_price:null, year_price:null, two_year_price:null, three_year_price:null, onetime_price:null, reset_price:null, ...extra});
 const plans = [
     plan(1, 'Starter', {month_price:500, year_price:5000, tags:['Popular'], speed_limit:100, device_limit:1}),

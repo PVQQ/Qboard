@@ -1,0 +1,76 @@
+@import '@milkdown/crepe/theme/common/prosemirror.css';
+@import '@milkdown/crepe/theme/common/reset.css';
+@import '@milkdown/crepe/theme/common/block-edit.css';
+@import '@milkdown/crepe/theme/common/cursor.css';
+@import '@milkdown/crepe/theme/common/image-block.css';
+@import '@milkdown/crepe/theme/common/link-tooltip.css';
+@import '@milkdown/crepe/theme/common/list-item.css';
+@import '@milkdown/crepe/theme/common/placeholder.css';
+@import '@milkdown/crepe/theme/common/table.css';
+@import '@milkdown/crepe/theme/common/top-bar.css';
+
+/* The colors of the admin panel, in light and dark. */
+.milkdown {
+    --crepe-color-background: hsl(var(--background));
+    --crepe-color-on-background: hsl(var(--foreground));
+    --crepe-color-surface: hsl(var(--popover));
+    --crepe-color-surface-low: hsl(var(--muted));
+    --crepe-color-on-surface: hsl(var(--popover-foreground));
+    --crepe-color-on-surface-variant: hsl(var(--muted-foreground));
+    --crepe-color-outline: hsl(var(--muted-foreground));
+    --crepe-color-primary: hsl(var(--primary));
+    --crepe-color-secondary: hsl(var(--secondary));
+    --crepe-color-on-secondary: hsl(var(--secondary-foreground));
+    --crepe-color-inverse: hsl(var(--foreground));
+    --crepe-color-on-inverse: hsl(var(--background));
+    --crepe-color-inline-code: hsl(var(--foreground));
+    --crepe-color-error: hsl(var(--destructive));
+    --crepe-color-hover: hsl(var(--accent));
+    --crepe-color-selected: hsl(var(--primary) / 0.18);
+    --crepe-color-inline-area: hsl(var(--muted));
+    --crepe-base-font-size: 14px;
+    --crepe-font-title: inherit;
+    --crepe-font-default: ui-sans-serif, system-ui, sans-serif;
+    --crepe-font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --crepe-shadow-1: 0 4px 12px rgb(0 0 0 / 0.14);
+    --crepe-shadow-2: 0 6px 20px rgb(0 0 0 / 0.18);
+    min-height: 100%;
+    line-height: 1.6;
+}
+.dark .milkdown { --crepe-color-scheme: dark; }
+.milkdown .milkdown-top-bar { padding: 0 6px; min-height: 40px; }
+.milkdown .milkdown-top-bar .top-bar-divider { margin: 8px 4px; }
+/* The room on the left is for the handle that adds and moves a block. */
+.milkdown .ProseMirror { padding: 16px 24px 48px 72px; }
+.milkdown .ProseMirror > * { max-width: 46rem; }
+.milkdown .ProseMirror :is(h1, h2, h3, h4, h5, h6) { font-weight: 650; line-height: 1.3; margin-top: 0.7em; }
+.milkdown .ProseMirror h1 { font-size: 1.75em; }
+.milkdown .ProseMirror h2 { font-size: 1.4em; }
+.milkdown .ProseMirror h3 { font-size: 1.2em; }
+.milkdown .ProseMirror h4 { font-size: 1.05em; }
+.milkdown .ProseMirror :is(h5, h6) { font-size: 1em; }
+.milkdown .ProseMirror > :first-child { margin-top: 0; }
+.milkdown .ProseMirror pre { white-space: pre-wrap; }
+.milkdown .ProseMirror blockquote { padding-inline-start: 16px; }
+@media (max-width: 720px) {
+    .milkdown .ProseMirror { padding: 12px 14px 48px; }
+}
+
+.milkdown .ProseMirror .be-members { border-inline-start: 3px solid hsl(var(--primary) / 0.45); padding-inline-start: 12px; }
+.milkdown .be-variable { background: hsl(var(--primary) / 0.12); border-radius: 4px; font-size: 0.92em; }
+.milkdown .be-html { border: 1px solid hsl(var(--border)); border-radius: 6px; overflow: hidden; }
+/* Colors in the HTML are chosen for the light pages of the member theme. */
+.milkdown div.be-html > div:not(.be-actions) { padding: 10px 12px; max-height: 20rem; overflow: auto; color: #333; background: #fff; color-scheme: light; }
+.milkdown div.be-html > div * { margin: revert; padding: revert; }
+.milkdown div.be-html > div :is(h1, h2, h3, h4, h5, h6, b, strong, th) { font-weight: 650; }
+.milkdown div.be-html > div ul { list-style: disc; }
+.milkdown div.be-html > div ol { list-style: decimal; }
+.milkdown .be-html.is-access { border: 0; padding: 0; color: hsl(var(--muted-foreground)); font-size: 0.86em; }
+.milkdown .be-html.is-code { display: inline-block; max-width: 100%; padding: 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;
+    background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); font: 0.8em/1.7 var(--crepe-font-code); }
+.milkdown div.be-html.is-code { cursor: pointer; }
+.milkdown .be-actions { display: flex; justify-content: flex-end; gap: 4px; padding: 3px; background: hsl(var(--muted)); }
+.milkdown div.be-html > .be-actions button { margin: 0; padding: 3px 8px; border-radius: 4px; font-size: 12px; color: hsl(var(--foreground)); cursor: pointer; }
+.milkdown .be-actions button:hover { background: hsl(var(--background)); }
+.milkdown .be-html textarea { display: block; width: 100%; padding: 10px 12px; border: 0; outline: 0; resize: vertical; color: inherit; background: transparent;
+    font: 12px/1.6 var(--crepe-font-code); }

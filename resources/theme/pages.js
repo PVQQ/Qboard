@@ -27,14 +27,18 @@ function boardMonthly(plan, period) {
 /** How much cheaper a period is than paying month by month, in percent. */
 function boardSaving(plan, period) {
     const months = boardMonths[period];
-    if (!months || months === 1 || !(plan.month_price > 0) || !(plan[period] > 0)) return 0;
-    return Math.max(0, Math.floor((1 - plan[period] / (plan.month_price * months)) * 100));
+    if (!months || months === 1 || !(plan.month_price > 0) || plan[period] == null) return 0;
+    // In whole cents. With fractions, 10% would come out as 9%.
+    const full = Math.round(plan.month_price) * months;
+    return Math.max(0, Math.floor((full - Math.round(plan[period])) * 100 / full));
 }
 function boardPeriods(plan) {
-    return Object.keys(boardMonths).filter(period => plan[period] > 0);
+    return Object.keys(boardMonths).filter(period => plan[period] != null);
 }
-function boardAllowance(plan) {
-    const every = {0:'aMonth', 1:'aMonth', 2:'inTotal', 3:'aYear', 4:'aYear'}[plan.reset_method] || 'aMonth';
+function boardAllowance(plan, period) {
+    // Without an end date the server never resets the traffic.
+    const every = period === 'onetime_price' ? 'inTotal'
+        : {0:'aMonth', 1:'aMonth', 2:'inTotal', 3:'aYear', 4:'aYear'}[plan.reset_method] || 'aMonth';
     return [plan.transfer_enable + ' GB', boardSay(every)];
 }
 function boardLimits(plan) {
@@ -64,6 +68,12 @@ function boardNotice(text, action) {
 }
 function boardLoading() {
     return board.h('div', {class:'qb-loading', 'aria-busy':'true'}, [1, 2, 3].map(() => board.h('span')));
+}
+/** After a server error the API client resolves without data. */
+async function boardGet(path) {
+    const response = await board.http.get(path);
+    if (!response || response.data === undefined) throw new Error('No answer from ' + path);
+    return response.data;
 }
 /** Loads data for a page and keeps track of loading and failure. The API client shows the error message itself. */
 function boardLoader(load) {
@@ -96,11 +106,11 @@ const BoardPlans = board.define({name:'BoardPlans', setup() {
     const {h, ref, computed} = board;
     const user = board.useUser(), plans = ref([]), period = ref('month_price');
     const recurring = computed(() => plans.value.filter(plan => boardPeriods(plan).length));
-    const single = computed(() => plans.value.filter(plan => plan.onetime_price > 0));
-    const periods = computed(() => Object.keys(boardMonths).filter(key => recurring.value.some(plan => plan[key] > 0)));
+    const single = computed(() => plans.value.filter(plan => plan.onetime_price != null));
+    const periods = computed(() => Object.keys(boardMonths).filter(key => recurring.value.some(plan => plan[key] != null)));
     const page = boardLoader(async () => {
-        const [{data}] = await Promise.all([
-            board.http.get('/user/plan/fetch'),
+        const [data] = await Promise.all([
+            boardGet('/user/plan/fetch'),
             user.userInfo.email ? null : user.getUserInfo(),
         ]);
         plans.value = data;
@@ -123,9 +133,12 @@ const BoardPlans = board.define({name:'BoardPlans', setup() {
         }));
     }
     function price(plan, key) {
-        if (key === 'onetime_price') return [h('strong', boardMoney(plan[key])), h('span', {class:'qb-muted'}, boardSay('once'))];
+        if (key === 'onetime_price') return [h('strong', boardMoney(plan[key])), h('span', {class:'qb-muted'}, ' ' + boardSay('once'))];
         const saving = boardSaving(plan, key), notes = [];
-        if (key !== period.value) notes.push(boardSay('onlyFor', {period:boardSay(key)}));
+        if (key !== period.value) {
+            const only = boardPeriods(plan).length === 1;
+            notes.push(boardSay(only ? 'onlyFor' : 'notFor', {period:boardSay(only ? key : period.value)}));
+        }
         if (boardMonths[key] > 1) notes.push(boardSay('billed', {price:boardMoney(plan[key]), period:boardSay(key)}));
         return [
             h('strong', boardMoney(boardMonthly(plan, key))),
@@ -137,8 +150,8 @@ const BoardPlans = board.define({name:'BoardPlans', setup() {
         const current = user.userInfo.plan_id;
         return h('ul', {class:'qb-sheet', style:{'--columns':Math.min(list.length, 4)}}, list.map(plan => {
             const key = periodOf(plan), mine = plan.id === current;
-            const [amount, every] = boardAllowance(plan);
-            const until = mine && user.userInfo.expired_at ? boardSay('yoursUntil', {date:boardDate(user.userInfo.expired_at)}) : boardSay('yours');
+            const [amount, every] = boardAllowance(plan, key), end = user.userInfo.expired_at;
+            const until = end ? boardSay(end * 1000 > Date.now() ? 'yoursUntil' : 'yoursEnded', {date:boardDate(end)}) : boardSay('yours');
             const description = boardDescription(plan);
             return h('li', {key:plan.id, class:{'is-mine':mine}}, [
                 h('div', {class:'qb-name'}, [
@@ -147,21 +160,21 @@ const BoardPlans = board.define({name:'BoardPlans', setup() {
                     mine && h('p', {class:'qb-mine'}, until),
                 ]),
                 h('div', {class:'qb-allowance'}, [
-                    h('p', [h('strong', amount), h('span', {class:'qb-muted'}, ' ' + every)]),
+                    h('p', [h('strong', {dir:'ltr'}, amount), h('span', {class:'qb-muted'}, ' ' + every)]),
                     h('p', {class:'qb-muted'}, boardLimits(plan).map(limit => h('span', limit))),
                 ]),
                 h('div', {class:'qb-price'}, price(plan, key)),
-                h('button', {type:'button', class:['qb-button', mine && 'is-quiet'], onClick:() => open(plan, key),
+                mine && !plan.renew ? h('p', {class:'qb-muted'}, boardSay('noRenew')) : h('button', {type:'button', class:['qb-button', mine && 'is-quiet'], onClick:() => open(plan, key),
                     'aria-label':boardSay(mine ? 'renew' : 'choose') + ': ' + plan.name}, boardSay(mine ? 'renew' : 'choose')),
                 description && h('details', {open:wide}, [h('summary', boardSay('included')), description]),
             ]);
         }));
     }
 
-    return () => boardPage(page.show(() => plans.value.length ? [
+    return () => boardPage(page.show(() => recurring.value.length || single.value.length ? [
         recurring.value.length > 0 && [
             h('header', {class:'qb-head'}, [h('h2', boardSay('choosePlan')), switcher()]),
-            sheet(recurring.value, plan => plan[period.value] > 0 ? period.value : boardPeriods(plan)[0]),
+            sheet(recurring.value, plan => plan[period.value] != null ? period.value : boardPeriods(plan)[0]),
         ],
         single.value.length > 0 && [
             h('header', {class:'qb-head'}, h('div', [h('h2', boardSay('onetimeTitle')), h('p', {class:'qb-muted'}, boardSay('onetimeText'))])),
@@ -177,19 +190,19 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
     const plan = ref(null), period = ref(null), code = ref(''), coupon = ref(null), checking = ref(false), sending = ref(false);
     const periods = computed(() => [
         ...boardPeriods(plan.value),
-        ...(plan.value.onetime_price > 0 ? ['onetime_price'] : []),
+        ...(plan.value.onetime_price != null ? ['onetime_price'] : []),
         // Only members of this plan can buy a reset.
-        ...(plan.value.reset_price > 0 && boardActivePlan() === id ? ['reset_price'] : []),
+        ...(plan.value.reset_price != null && boardActivePlan() === id ? ['reset_price'] : []),
     ]);
     const price = computed(() => plan.value[period.value] || 0);
     const discount = computed(() => {
         if (!coupon.value) return 0;
         const {type, value} = coupon.value;
-        return Math.min(price.value, type === 1 ? value : Math.floor(price.value * value / 100));
+        return Math.min(price.value, type === 1 ? value : Math.round(price.value * value / 100));
     });
     const page = boardLoader(async () => {
-        const [{data}] = await Promise.all([
-            board.http.get('/user/plan/fetch?id=' + id),
+        const [data] = await Promise.all([
+            boardGet('/user/plan/fetch?id=' + id),
             user.getUserInfo(),
         ]);
         if (!data) return board.router.push('/plan');
@@ -198,30 +211,35 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
     });
     board.onMounted(page.run);
 
-    async function applyCoupon(event) {
-        event.preventDefault();
+    async function applyCoupon() {
         if (!code.value.trim() || checking.value) return;
         checking.value = true;
+        const checked = period.value;
+        let result = null;
         try {
-            const {data} = await board.http.post('/user/coupon/check', {code:code.value.trim(), plan_id:id, period:period.value});
-            coupon.value = data || null;
+            result = (await board.http.post('/user/coupon/check', {code:code.value.trim(), plan_id:id, period:checked})).data || null;
         } catch {
-            coupon.value = null;
-        } finally {
-            checking.value = false;
+            // The API client has already shown the reason.
         }
+        checking.value = false;
+        // The buyer chose another period in the meantime.
+        if (checked !== period.value) return applyCoupon();
+        coupon.value = result;
     }
     function choose(key) {
         period.value = key;
         // A coupon can be limited to some periods, so check it again.
-        if (coupon.value) applyCoupon(new Event('submit'));
+        if (coupon.value) {
+            coupon.value = null;
+            applyCoupon();
+        }
     }
     async function save() {
         const {data} = await board.http.post('/user/order/save', {plan_id:id, period:period.value, coupon_code:coupon.value?.code});
         if (data) board.router.push('/order/' + data);
     }
     async function order() {
-        if (sending.value) return;
+        if (sending.value || checking.value) return;
         sending.value = true;
         try {
             const {data:orders} = await board.http.get('/user/order/fetch');
@@ -269,10 +287,11 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
 
     return () => boardPage(page.show(() => plan.value && [
         h('button', {type:'button', class:'qb-back', onClick:() => board.router.push('/plan')}, boardSay('allPlans')),
+        !period.value ? boardNotice(boardSay('noPeriods'), [boardSay('ticket'), () => board.router.push('/ticket')]) :
         h('div', {class:'qb-checkout'}, [
             h('section', [
                 h('h2', plan.value.name),
-                h('p', {class:'qb-facts'}, [boardAllowance(plan.value).join(' '), ...boardLimits(plan.value)].map(fact => h('span', fact))),
+                h('p', {class:'qb-facts'}, [boardAllowance(plan.value, period.value).join(' '), ...boardLimits(plan.value)].map(fact => h('span', fact))),
                 h('fieldset', {class:'qb-panel'}, [h('legend', boardSay('howLong')), periods.value.map(option)]),
                 plan.value.content && h('div', {class:'qb-included'}, [h('h3', boardSay('included')), boardDescription(plan.value)]),
             ]),
@@ -283,14 +302,14 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
                     h('span', [coupon.value.name, h('button', {type:'button', class:'qb-link', onClick:() => { coupon.value = null; code.value = ''; }}, boardSay('remove'))]),
                     h('span', '−' + boardMoney(discount.value)),
                 ]),
-                !coupon.value && h('form', {class:'qb-coupon', onSubmit:applyCoupon}, [
+                !coupon.value && h('form', {class:'qb-coupon', onSubmit:event => { event.preventDefault(); applyCoupon(); }}, [
                     h('input', {value:code.value, placeholder:boardSay('coupon'), 'aria-label':boardSay('coupon'), autocomplete:'off',
                         onInput:event => { code.value = event.target.value; }}),
                     h('button', {class:'qb-button is-quiet', disabled:checking.value || !code.value.trim()}, boardSay('apply')),
                 ]),
                 h('div', {class:'qb-pay'}, [
                     total(),
-                    h('button', {type:'button', class:'qb-button', disabled:sending.value, onClick:order}, boardSay('placeOrder')),
+                    h('button', {type:'button', class:'qb-button', disabled:sending.value || checking.value, onClick:order}, boardSay('placeOrder')),
                 ]),
                 h('p', {class:'qb-muted'}, boardSay('nextPage')),
             ]),
@@ -298,12 +317,16 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
     ]));
 }});
 
+/** DOMParser does not run scripts or load images. Without <body>, it would move a leading <style> to the head. */
+function boardParse(body) {
+    return new DOMParser().parseFromString('<body>' + boardMarkdown.render(body || ''), 'text/html');
+}
 /** What the search looks through, and the part that reads as an introduction. */
 function boardPlainText(body) {
-    const page = new DOMParser().parseFromString(boardMarkdown.render(body || ''), 'text/html');
+    const page = boardParse(body);
     const read = skip => {
         page.querySelectorAll(skip).forEach(element => element.remove());
-        return [...page.body.childNodes].map(node => node.textContent).join(' ')
+        return [...page.body.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE).map(node => node.textContent).join(' ')
             .replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
     };
     return {text:read('pre, style, script'), intro:read('h1, h2, h3, h4, table')};
@@ -322,9 +345,18 @@ function boardMark(text, words) {
     return pattern ? text.split(new RegExp('(' + pattern + ')', 'gi')).map((part, index) => index % 2 ? board.h('mark', part) : part) : text;
 }
 
+// The theme builds a page again whenever its address changes. This keeps the list, the search and the position.
+let boardGuides = {};
+
 const BoardGuides = board.define({name:'BoardGuides', setup() {
     const {h, ref, computed} = board;
-    const route = board.useRoute(), articles = ref([]), article = ref(null), query = ref('');
+    const owner = board.useUser().email + ' ' + boardLocale();
+    if (boardGuides.owner !== owner || Date.now() - boardGuides.loaded > 300000) {
+        boardGuides = {owner, loaded:Date.now(), articles:[], query:'', position:0};
+    }
+    const cache = boardGuides;
+    const route = board.useRoute(), articles = ref(cache.articles), article = ref(null), query = ref(cache.query);
+    board.watch(query, value => { cache.query = value; });
     const words = computed(() => query.value.toLowerCase().split(/\s+/).filter(Boolean));
     const categories = computed(() => [...new Set(articles.value.map(item => item.category))]);
     const matches = computed(() => articles.value
@@ -346,25 +378,25 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
 
     const page = boardLoader(async () => {
         if (!articles.value.length) {
-            const {data} = await board.http.get('/user/knowledge/fetch?language=' + boardLocale());
-            articles.value = Object.values(data || {}).flat().map(item => ({...item, ...boardPlainText(item.body)}));
+            const data = await boardGet('/user/knowledge/fetch?language=' + boardLocale());
+            articles.value = cache.articles = Object.values(data).flat().map(item => ({...item, ...boardPlainText(item.body)}));
         }
         const id = Number(route.query.id);
         article.value = !id ? null : articles.value.find(item => item.id === id)
-            || (await board.http.get('/user/knowledge/fetch?id=' + id + '&language=' + boardLocale())).data;
+            || await boardGet('/user/knowledge/fetch?id=' + id + '&language=' + boardLocale());
     });
-    board.onMounted(page.run);
-    board.watch(() => route.query.id, async () => {
-        if (route.path !== '/knowledge') return;
+    const scroller = () => document.querySelector('section.cus-scroll-y');
+    board.onMounted(async () => {
         await page.run();
-        document.querySelector('.qb')?.scrollIntoView();
+        if (!article.value) requestAnimationFrame(() => { if (scroller()) scroller().scrollTop = cache.position; });
     });
 
     function row(item, excerpt) {
         const found = words.value.length ? item.text.toLowerCase().indexOf(words.value[0]) : -1;
         const source = found < 0 ? item.intro : item.text, at = Math.max(0, found - 40);
         const text = (at ? '…' : '') + source.slice(at, at + 130) + (source.length > at + 130 ? '…' : '');
-        return h('li', {key:item.id}, h('a', {href:'#/knowledge?id=' + item.id}, [
+        const remember = () => { if (!article.value && scroller()) cache.position = scroller().scrollTop; };
+        return h('li', {key:item.id}, h('a', {href:'#/knowledge?id=' + item.id, onClick:remember}, [
             h('strong', boardMark(item.title, words.value)),
             excerpt && text && h('span', {class:'qb-muted'}, boardMark(text, words.value)),
         ]));
@@ -396,8 +428,7 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
     }
 
     const rendered = computed(() => {
-        // DOMParser does not run scripts or load images while the article is prepared.
-        const page = new DOMParser().parseFromString(boardMarkdown.render(article.value?.body || ''), 'text/html');
+        const page = boardParse(article.value?.body);
         const first = page.body.firstElementChild;
         if (first?.tagName === 'H1' && first.textContent.trim() === article.value.title.trim()) first.remove();
         const headings = [...page.querySelectorAll('h2, h3')].map((heading, index) => {
@@ -431,7 +462,7 @@ const BoardGuides = board.define({name:'BoardGuides', setup() {
         return [
             h('button', {type:'button', class:'qb-back', onClick:() => open()}, boardSay('allGuides')),
             h('div', {class:['qb-reader', headings.length > 2 && 'has-contents']}, [
-                h('article', {class:'qb-panel'}, [
+                h('article', {class:'qb-panel', dir:'auto'}, [
                     h('h1', title),
                     h('p', {class:'qb-muted'}, boardSay('updated', {date:boardDate(updated_at)})),
                     h('div', {key:id, class:'markdown-body custom-html-style', innerHTML:html, onClick:copyCode}),

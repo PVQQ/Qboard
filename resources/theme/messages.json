@@ -52,7 +52,11 @@
     "stuck": "Still need help?",
     "copy": "Copy",
     "failed": "This page could not be loaded.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "notFor": "Not sold for {period}.",
+    "yoursEnded": "Your plan ended on {date}",
+    "noRenew": "This plan cannot be renewed.",
+    "noPeriods": "This plan cannot be bought at the moment."
   },
   "zh-CN": {
     "month_price": "1 个月",
@@ -107,7 +111,11 @@
     "stuck": "仍需要帮助？",
     "copy": "复制",
     "failed": "页面加载失败。",
-    "retry": "重试"
+    "retry": "重试",
+    "notFor": "不提供{period}付款。",
+    "yoursEnded": "当前套餐已于 {date} 到期",
+    "noRenew": "此套餐不能续费。",
+    "noPeriods": "此套餐暂时无法购买。"
   },
   "zh-TW": {
     "month_price": "1 個月",
@@ -162,7 +170,11 @@
     "stuck": "仍需要協助？",
     "copy": "複製",
     "failed": "頁面載入失敗。",
-    "retry": "重試"
+    "retry": "重試",
+    "notFor": "不提供{period}付款。",
+    "yoursEnded": "目前方案已於 {date} 到期",
+    "noRenew": "此方案不能續費。",
+    "noPeriods": "此方案暫時無法購買。"
   },
   "ja-JP": {
     "month_price": "1か月",
@@ -217,7 +229,11 @@
     "stuck": "解決しませんか？",
     "copy": "コピー",
     "failed": "ページを読み込めませんでした。",
-    "retry": "再試行"
+    "retry": "再試行",
+    "notFor": "{period}では販売していません。",
+    "yoursEnded": "ご利用プランは{date}に終了しました",
+    "noRenew": "このプランは更新できません。",
+    "noPeriods": "このプランは現在購入できません。"
   },
   "ko-KR": {
     "month_price": "1개월",
@@ -272,7 +288,11 @@
     "stuck": "도움이 더 필요하신가요?",
     "copy": "복사",
     "failed": "페이지를 불러오지 못했습니다.",
-    "retry": "다시 시도"
+    "retry": "다시 시도",
+    "notFor": "{period} 결제는 제공하지 않습니다.",
+    "yoursEnded": "이용하던 요금제가 {date}에 끝났습니다",
+    "noRenew": "이 요금제는 갱신할 수 없습니다.",
+    "noPeriods": "지금은 이 요금제를 구매할 수 없습니다."
   },
   "vi-VN": {
     "month_price": "1 tháng",
@@ -327,7 +347,11 @@
     "stuck": "Vẫn cần trợ giúp?",
     "copy": "Sao chép",
     "failed": "Không tải được trang này.",
-    "retry": "Thử lại"
+    "retry": "Thử lại",
+    "notFor": "Không bán theo {period}.",
+    "yoursEnded": "Gói của bạn đã hết hạn ngày {date}",
+    "noRenew": "Gói này không thể gia hạn.",
+    "noPeriods": "Hiện không thể mua gói này."
   },
   "fa-IR": {
     "month_price": "۱ ماه",
@@ -382,7 +406,11 @@
     "stuck": "هنوز کمک لازم دارید؟",
     "copy": "کپی",
     "failed": "این صفحه بارگذاری نشد.",
-    "retry": "تلاش دوباره"
+    "retry": "تلاش دوباره",
+    "notFor": "برای {period} فروخته نمی‌شود.",
+    "yoursEnded": "طرح شما در {date} پایان یافت",
+    "noRenew": "این طرح قابل تمدید نیست.",
+    "noPeriods": "اکنون نمی‌توان این طرح را خرید."
   },
   "ru-RU": {
     "month_price": "1 месяц",
@@ -437,6 +465,10 @@
     "stuck": "Нужна помощь?",
     "copy": "Копировать",
     "failed": "Не удалось загрузить страницу.",
-    "retry": "Повторить"
+    "retry": "Повторить",
+    "notFor": "Не продаётся на {period}.",
+    "yoursEnded": "Ваш тариф закончился {date}",
+    "noRenew": "Этот тариф нельзя продлить.",
+    "noPeriods": "Этот тариф сейчас нельзя купить."
   }
 }

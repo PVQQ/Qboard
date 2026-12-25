@@ -78,7 +78,7 @@ class PlanAndGuidePagesTest extends TestCase
 
     public function test_an_update_publishes_the_pages_on_a_site_that_never_changed_its_theme(): void
     {
-        $this->assertTrue(ThemePages::supports(File::get(base_path('theme/Xboard/assets/umi.js'))));
+        $this->assertNotEmpty(ThemePages::patches(File::get(base_path('theme/Xboard/assets/umi.js'))));
         $script = public_path('theme/Xboard/assets/umi-traffic.js');
         File::ensureDirectoryExists(dirname($script));
         File::put($script, 'old version');

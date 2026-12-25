@@ -2,6 +2,12 @@
 
 // The article list. BoardKnowledgeColumns and the other components are in library.js.
 return [
+    // The toolbar was wider than a small window.
+    'className:"flex flex-wrap items-center gap-2 sm:flex-nowrap",children:[Q.jsx(X2t,{refreshData:t})' =>
+        'className:"flex flex-wrap items-center gap-2",children:[Q.jsx(X2t,{refreshData:t})',
+    // The sort order is saved for the whole list, so sorting needs the whole list in its own order.
+    'gE.success("排序保存成功")}):o(!0)},_=NGt({data:a,columns:e4t(' =>
+        'gE.success(boardText("排序保存成功","Order saved","Порядок сохранён"))}):(n([]),r([]),o(!0))},_=NGt({data:a,columns:e4t(',
     // The language tells translations of an article apart.
     '{accessorKey:"category",header:({column:e})=>Q.jsx(eQt,{column:e,title:n("columns.category")}),cell:({row:e})=>Q.jsx(nKt,{variant:"secondary",className:"max-w-[180px] truncate",children:e.getValue("category")}),enableSorting:!0,size:1800}' =>
         '...BoardKnowledgeColumns(n)',

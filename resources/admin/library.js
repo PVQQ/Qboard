@@ -1,6 +1,3 @@
-function boardText(zh, en) {
-    return Ry.language?.startsWith('zh') ? zh : en;
-}
 function BoardKnowledgeColumns(t) {
     const el = H.createElement;
     const column = (key, title, cell, size) => ({

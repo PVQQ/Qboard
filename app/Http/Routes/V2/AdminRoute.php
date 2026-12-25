@@ -15,6 +15,7 @@ use App\Http\Controllers\V2\Admin\TicketController;
 use App\Http\Controllers\V2\Admin\CouponController;
 use App\Http\Controllers\V2\Admin\GiftCardController;
 use App\Http\Controllers\V2\Admin\KnowledgeController;
+use App\Http\Controllers\V2\Admin\MediaController;
 use App\Http\Controllers\V2\Admin\PaymentController;
 use App\Http\Controllers\V2\Admin\SystemController;
 use App\Http\Controllers\V2\Admin\ThemeController;
@@ -208,6 +209,8 @@ class AdminRoute
                 $router->post('/drop', [KnowledgeController::class, 'drop']);
                 $router->post('/sort', [KnowledgeController::class, 'sort']);
             });
+
+            $router->post('/media/upload', [MediaController::class, 'upload']);
 
             // Payment  
             $router->group([

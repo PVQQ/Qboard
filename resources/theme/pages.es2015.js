@@ -1,0 +1,554 @@
+// Built from pages.js by resources/editor/build.mjs. Do not edit.
+var __defProp = Object.defineProperty;
+var __getOwnPropSymbols = Object.getOwnPropertySymbols;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __propIsEnum = Object.prototype.propertyIsEnumerable;
+var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+var __spreadValues = (a, b) => {
+  for (var prop in b || (b = {}))
+    if (__hasOwnProp.call(b, prop))
+      __defNormalProp(a, prop, b[prop]);
+  if (__getOwnPropSymbols)
+    for (var prop of __getOwnPropSymbols(b)) {
+      if (__propIsEnum.call(b, prop))
+        __defNormalProp(a, prop, b[prop]);
+    }
+  return a;
+};
+var __async = (__this, __arguments, generator) => {
+  return new Promise((resolve, reject) => {
+    var fulfilled = (value) => {
+      try {
+        step(generator.next(value));
+      } catch (e) {
+        reject(e);
+      }
+    };
+    var rejected = (value) => {
+      try {
+        step(generator.throw(value));
+      } catch (e) {
+        reject(e);
+      }
+    };
+    var step = (x) => x.done ? resolve(x.value) : Promise.resolve(x.value).then(fulfilled, rejected);
+    step((generator = generator.apply(__this, __arguments)).next());
+  });
+};
+const board = {
+  h: li,
+  ref: Et,
+  computed: ai,
+  watch: lr,
+  onMounted: Dn,
+  define: zn,
+  Page: Zj,
+  Markdown: qV,
+  http: EN,
+  router: qN,
+  useRoute: Yl,
+  useApp: _N,
+  useUser: BN,
+  copy: Xf,
+  text: (key) => jf.global.t(key)
+};
+const boardMonths = { month_price: 1, quarter_price: 3, half_year_price: 6, year_price: 12, two_year_price: 24, three_year_price: 36 };
+const boardMarkdown = new board.Markdown({ html: true });
+function boardLocale() {
+  return board.useApp().lang || "zh-CN";
+}
+function boardSay(key, values = {}) {
+  const text = (boardMessages[boardLocale()] || boardMessages["en-US"])[key];
+  return text.replace(/\{(\w+)\}/g, (match, name) => {
+    var _a;
+    return (_a = values[name]) != null ? _a : match;
+  });
+}
+function boardDate(seconds) {
+  return new Intl.DateTimeFormat(boardLocale(), { dateStyle: "medium" }).format(new Date(seconds * 1e3));
+}
+function boardMoney(cents) {
+  var _a;
+  return (((_a = board.useApp().appConfig) == null ? void 0 : _a.currency_symbol) || "¥") + (cents / 100).toFixed(2);
+}
+function boardMonthly(plan, period) {
+  return Math.round(plan[period] / boardMonths[period]);
+}
+function boardSaving(plan, period) {
+  const months = boardMonths[period];
+  if (!months || months === 1 || !(plan.month_price > 0) || plan[period] == null) return 0;
+  const full = Math.round(plan.month_price) * months;
+  return Math.max(0, Math.floor((full - Math.round(plan[period])) * 100 / full));
+}
+function boardPeriods(plan) {
+  return Object.keys(boardMonths).filter((period) => plan[period] != null);
+}
+function boardAllowance(plan, period) {
+  const every = period === "onetime_price" ? "inTotal" : { 0: "aMonth", 1: "aMonth", 2: "inTotal", 3: "aYear", 4: "aYear" }[plan.reset_method] || "aMonth";
+  return [plan.transfer_enable + " GB", boardSay(every)];
+}
+function boardLimits(plan) {
+  const devices = plan.device_limit;
+  return [
+    plan.speed_limit ? boardSay("speed", { n: plan.speed_limit }) : boardSay("speedFree"),
+    devices ? boardSay(devices === 1 ? "deviceOne" : "devices", { n: devices }) : boardSay("devicesFree")
+  ];
+}
+function boardDescription(plan) {
+  const { h } = board;
+  let features = null;
+  try {
+    features = JSON.parse(plan.content);
+  } catch (e) {
+  }
+  if (Array.isArray(features)) {
+    return h("ul", { class: "qb-features" }, features.map((item) => h("li", { class: item.support ? null : "is-missing" }, item.feature)));
+  }
+  return plan.content ? h("div", { class: "markdown-body", innerHTML: boardMarkdown.render(plan.content) }) : null;
+}
+function boardPage(content) {
+  return board.h(board.Page, null, { default: () => [board.h("div", { class: "qb", dir: boardLocale() === "fa-IR" ? "rtl" : null }, content)] });
+}
+function boardNotice(text, action) {
+  const { h } = board;
+  return h("div", { class: "qb-notice" }, [h("p", text), action && h("button", { type: "button", class: "qb-button", onClick: action[1] }, action[0])]);
+}
+function boardLoading() {
+  return board.h("div", { class: "qb-loading", "aria-busy": "true" }, [1, 2, 3].map(() => board.h("span")));
+}
+function boardGet(path) {
+  return __async(this, null, function* () {
+    const response = yield board.http.get(path);
+    if (!response || response.data === void 0) throw new Error("No answer from " + path);
+    return response.data;
+  });
+}
+function boardLoader(load) {
+  const state = board.ref("loading");
+  const run = () => __async(null, null, function* () {
+    state.value = "loading";
+    try {
+      yield load();
+      state.value = "ready";
+    } catch (e) {
+      state.value = "failed";
+    }
+  });
+  const show = (content) => state.value === "loading" ? boardLoading() : state.value === "failed" ? boardNotice(boardSay("failed"), [boardSay("retry"), run]) : content();
+  return { run, show };
+}
+function boardAsk(options) {
+  return new Promise((resolve) => window.$dialog.confirm(__spreadValues({
+    title: board.text("注意"),
+    type: "info",
+    onAfterLeave: () => resolve(false)
+  }, options)).then(resolve));
+}
+function boardActivePlan() {
+  const { plan_id, expired_at } = board.useUser().userInfo;
+  return plan_id && (expired_at === null || expired_at * 1e3 > Date.now()) ? plan_id : null;
+}
+const BoardPlans = board.define({ name: "BoardPlans", setup() {
+  const { h, ref, computed } = board;
+  const user = board.useUser(), plans = ref([]), period = ref("month_price");
+  const recurring = computed(() => plans.value.filter((plan) => boardPeriods(plan).length));
+  const single = computed(() => plans.value.filter((plan) => plan.onetime_price != null));
+  const periods = computed(() => Object.keys(boardMonths).filter((key) => recurring.value.some((plan) => plan[key] != null)));
+  const page = boardLoader(() => __async(null, null, function* () {
+    var _a;
+    const [data] = yield Promise.all([
+      boardGet("/user/plan/fetch"),
+      user.userInfo.email ? null : user.getUserInfo()
+    ]);
+    plans.value = data;
+    period.value = (_a = periods.value[0]) != null ? _a : "month_price";
+  }));
+  board.onMounted(page.run);
+  const open = (plan, key) => board.router.push({ path: "/plan/" + plan.id, query: { period: key } });
+  const wide = window.matchMedia("(min-width: 768px)").matches;
+  function switcher() {
+    if (periods.value.length < 2) return null;
+    return h("div", { class: "qb-switch", role: "radiogroup", "aria-label": boardSay("period") }, periods.value.map((key) => {
+      const saving = Math.max(...recurring.value.map((plan) => boardSaving(plan, key)));
+      return h("label", { key }, [
+        h("input", { type: "radio", name: "qb-period", checked: period.value === key, onChange: () => {
+          period.value = key;
+        } }),
+        h("span", [boardSay(key), saving > 0 && h("small", "−" + saving + "%")])
+      ]);
+    }));
+  }
+  function price(plan, key) {
+    if (key === "onetime_price") return [h("strong", boardMoney(plan[key])), h("span", { class: "qb-muted" }, " " + boardSay("once"))];
+    const saving = boardSaving(plan, key), notes = [];
+    if (key !== period.value) {
+      const only = boardPeriods(plan).length === 1;
+      notes.push(boardSay(only ? "onlyFor" : "notFor", { period: boardSay(only ? key : period.value) }));
+    }
+    if (boardMonths[key] > 1) notes.push(boardSay("billed", { price: boardMoney(plan[key]), period: boardSay(key) }));
+    return [
+      h("strong", boardMoney(boardMonthly(plan, key))),
+      h("span", { class: "qb-muted" }, " " + boardSay("aMonth")),
+      h("p", { class: "qb-billed" }, [notes.join(" "), saving > 0 && h("b", boardSay("save", { n: saving }))])
+    ];
+  }
+  function sheet(list, periodOf) {
+    const current = user.userInfo.plan_id;
+    return h("ul", { class: "qb-sheet", style: { "--columns": Math.min(list.length, 4) } }, list.map((plan) => {
+      const key = periodOf(plan), mine = plan.id === current;
+      const [amount, every] = boardAllowance(plan, key), end = user.userInfo.expired_at;
+      const until = end ? boardSay(end * 1e3 > Date.now() ? "yoursUntil" : "yoursEnded", { date: boardDate(end) }) : boardSay("yours");
+      const description = boardDescription(plan);
+      return h("li", { key: plan.id, class: { "is-mine": mine } }, [
+        h("div", { class: "qb-name" }, [
+          h("h3", plan.name),
+          ...(plan.tags || []).map((tag) => h("span", { class: "qb-tag" }, tag)),
+          mine && h("p", { class: "qb-mine" }, until)
+        ]),
+        h("div", { class: "qb-allowance" }, [
+          h("p", [h("strong", { dir: "ltr" }, amount), h("span", { class: "qb-muted" }, " " + every)]),
+          h("p", { class: "qb-muted" }, boardLimits(plan).map((limit) => h("span", limit)))
+        ]),
+        h("div", { class: "qb-price" }, price(plan, key)),
+        mine && !plan.renew ? h("p", { class: "qb-muted" }, boardSay("noRenew")) : h("button", {
+          type: "button",
+          class: ["qb-button", mine && "is-quiet"],
+          onClick: () => open(plan, key),
+          "aria-label": boardSay(mine ? "renew" : "choose") + ": " + plan.name
+        }, boardSay(mine ? "renew" : "choose")),
+        description && h("details", { open: wide }, [h("summary", boardSay("included")), description])
+      ]);
+    }));
+  }
+  return () => boardPage(page.show(() => recurring.value.length || single.value.length ? [
+    recurring.value.length > 0 && [
+      h("header", { class: "qb-head" }, [h("h2", boardSay("choosePlan")), switcher()]),
+      sheet(recurring.value, (plan) => plan[period.value] != null ? period.value : boardPeriods(plan)[0])
+    ],
+    single.value.length > 0 && [
+      h("header", { class: "qb-head" }, h("div", [h("h2", boardSay("onetimeTitle")), h("p", { class: "qb-muted" }, boardSay("onetimeText"))])),
+      sheet(single.value, () => "onetime_price")
+    ]
+  ] : boardNotice(boardSay("noPlans"), [boardSay("ticket"), () => board.router.push("/ticket")])));
+} });
+const BoardCheckout = board.define({ name: "BoardCheckout", setup() {
+  const { h, ref, computed } = board;
+  const app = board.useApp(), user = board.useUser(), route = board.useRoute();
+  const id = Number(route.params.plan_id);
+  const plan = ref(null), period = ref(null), code = ref(""), coupon = ref(null), checking = ref(false), sending = ref(false);
+  const periods = computed(() => [
+    ...boardPeriods(plan.value),
+    ...plan.value.onetime_price != null ? ["onetime_price"] : [],
+    // Only members of this plan can buy a reset.
+    ...plan.value.reset_price != null && boardActivePlan() === id ? ["reset_price"] : []
+  ]);
+  const price = computed(() => plan.value[period.value] || 0);
+  const discount = computed(() => {
+    if (!coupon.value) return 0;
+    const { type, value } = coupon.value;
+    return Math.min(price.value, type === 1 ? value : Math.round(price.value * value / 100));
+  });
+  const page = boardLoader(() => __async(null, null, function* () {
+    const [data] = yield Promise.all([
+      boardGet("/user/plan/fetch?id=" + id),
+      user.getUserInfo()
+    ]);
+    if (!data) return board.router.push("/plan");
+    plan.value = data;
+    period.value = periods.value.includes(route.query.period) ? route.query.period : periods.value[0];
+  }));
+  board.onMounted(page.run);
+  function applyCoupon() {
+    return __async(this, null, function* () {
+      if (!code.value.trim() || checking.value) return;
+      checking.value = true;
+      const checked = period.value;
+      let result = null;
+      try {
+        result = (yield board.http.post("/user/coupon/check", { code: code.value.trim(), plan_id: id, period: checked })).data || null;
+      } catch (e) {
+      }
+      checking.value = false;
+      if (checked !== period.value) return applyCoupon();
+      coupon.value = result;
+    });
+  }
+  function choose(key) {
+    period.value = key;
+    if (coupon.value) {
+      coupon.value = null;
+      applyCoupon();
+    }
+  }
+  function save() {
+    return __async(this, null, function* () {
+      var _a;
+      const { data } = yield board.http.post("/user/order/save", { plan_id: id, period: period.value, coupon_code: (_a = coupon.value) == null ? void 0 : _a.code });
+      if (data) board.router.push("/order/" + data);
+    });
+  }
+  function order() {
+    return __async(this, null, function* () {
+      if (sending.value || checking.value) return;
+      sending.value = true;
+      try {
+        const { data: orders } = yield board.http.get("/user/order/fetch");
+        const unpaid = orders == null ? void 0 : orders.find((item) => item.status === 0);
+        if (unpaid) {
+          const replace = yield boardAsk({
+            positiveText: board.text("确认取消"),
+            negativeText: board.text("返回我的订单"),
+            content: board.text("你还有未完成的订单，购买前需要先进行取消，确定取消先前的订单吗？"),
+            cancel: () => board.router.push("/order")
+          });
+          if (!replace) return;
+          const { data } = yield board.http.post("/user/order/cancel", { trade_no: unpaid.trade_no });
+          if (!data) return;
+        }
+        const active = boardActivePlan();
+        if (active && active !== id && !(yield boardAsk({ content: board.text("请注意，变更订阅会导致当前订阅被覆盖。") }))) return;
+        yield save();
+      } catch (e) {
+      } finally {
+        sending.value = false;
+      }
+    });
+  }
+  function option(key) {
+    const single = !boardMonths[key], saving = boardSaving(plan.value, key);
+    return h("label", { key, class: "qb-option" }, [
+      h("input", { type: "radio", name: "qb-term", checked: period.value === key, onChange: () => choose(key) }),
+      h("span", { class: "qb-grow" }, [
+        h("strong", boardSay(key)),
+        saving > 0 && h("b", boardSay("save", { n: saving })),
+        key === "reset_price" && h("small", boardSay("resetText"))
+      ]),
+      h("span", { class: "qb-amount" }, [
+        h("strong", boardMoney(plan.value[key])),
+        !single && boardMonths[key] > 1 && h("small", boardMoney(boardMonthly(plan.value, key)) + " " + boardSay("aMonth"))
+      ])
+    ]);
+  }
+  const total = () => {
+    var _a;
+    return h("p", { class: "qb-total" }, [
+      h("span", board.text("总计")),
+      h("strong", boardMoney(price.value - discount.value)),
+      h("span", { class: "qb-muted" }, (_a = app.appConfig) == null ? void 0 : _a.currency)
+    ]);
+  };
+  return () => boardPage(page.show(() => plan.value && [
+    h("button", { type: "button", class: "qb-back", onClick: () => board.router.push("/plan") }, boardSay("allPlans")),
+    !period.value ? boardNotice(boardSay("noPeriods"), [boardSay("ticket"), () => board.router.push("/ticket")]) : h("div", { class: "qb-checkout" }, [
+      h("section", [
+        h("h2", plan.value.name),
+        h("p", { class: "qb-facts" }, [boardAllowance(plan.value, period.value).join(" "), ...boardLimits(plan.value)].map((fact) => h("span", fact))),
+        h("fieldset", { class: "qb-panel" }, [h("legend", boardSay("howLong")), periods.value.map(option)]),
+        plan.value.content && h("div", { class: "qb-included" }, [h("h3", boardSay("included")), boardDescription(plan.value)])
+      ]),
+      h("aside", { class: "qb-panel qb-order" }, [
+        h("h3", boardSay("order")),
+        h("p", { class: "qb-line" }, [h("span", plan.value.name + ", " + boardSay(period.value)), h("span", boardMoney(price.value))]),
+        discount.value > 0 && h("p", { class: "qb-line" }, [
+          h("span", [coupon.value.name, h("button", { type: "button", class: "qb-link", onClick: () => {
+            coupon.value = null;
+            code.value = "";
+          } }, boardSay("remove"))]),
+          h("span", "−" + boardMoney(discount.value))
+        ]),
+        !coupon.value && h("form", { class: "qb-coupon", onSubmit: (event) => {
+          event.preventDefault();
+          applyCoupon();
+        } }, [
+          h("input", {
+            value: code.value,
+            placeholder: boardSay("coupon"),
+            "aria-label": boardSay("coupon"),
+            autocomplete: "off",
+            onInput: (event) => {
+              code.value = event.target.value;
+            }
+          }),
+          h("button", { class: "qb-button is-quiet", disabled: checking.value || !code.value.trim() }, boardSay("apply"))
+        ]),
+        h("div", { class: "qb-pay" }, [
+          total(),
+          h("button", { type: "button", class: "qb-button", disabled: sending.value || checking.value, onClick: order }, boardSay("placeOrder"))
+        ]),
+        h("p", { class: "qb-muted" }, boardSay("nextPage"))
+      ])
+    ])
+  ]));
+} });
+function boardParse(body) {
+  return new DOMParser().parseFromString("<body>" + boardMarkdown.render(body || ""), "text/html");
+}
+function boardPlainText(body) {
+  const page = boardParse(body);
+  const read = (skip) => {
+    page.querySelectorAll(skip).forEach((element) => element.remove());
+    return [...page.body.childNodes].filter((node) => node.nodeType !== Node.COMMENT_NODE).map((node) => node.textContent).join(" ").replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
+  };
+  return { text: read("pre, style, script"), intro: read("h1, h2, h3, h4, table") };
+}
+function boardDevice() {
+  const agent = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(agent) || /Macintosh/.test(agent) && navigator.maxTouchPoints > 1) return /\bios\b|iphone|ipad|苹果手机/i;
+  if (/Android/.test(agent)) return /android|安卓|安卓手机/i;
+  if (/Windows/.test(agent)) return /windows|\bwin\b/i;
+  if (/Macintosh/.test(agent)) return /mac ?os|\bmac\b|苹果电脑/i;
+  return /Linux/.test(agent) ? /linux/i : null;
+}
+function boardMark(text, words) {
+  const pattern = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return pattern ? text.split(new RegExp("(" + pattern + ")", "gi")).map((part, index) => index % 2 ? board.h("mark", part) : part) : text;
+}
+let boardGuides = {};
+const BoardGuides = board.define({ name: "BoardGuides", setup() {
+  const { h, ref, computed } = board;
+  const owner = board.useUser().email + " " + boardLocale();
+  if (boardGuides.owner !== owner || Date.now() - boardGuides.loaded > 3e5) {
+    boardGuides = { owner, loaded: Date.now(), articles: [], query: "", position: 0 };
+  }
+  const cache = boardGuides;
+  const route = board.useRoute(), articles = ref(cache.articles), article = ref(null), query = ref(cache.query);
+  board.watch(query, (value) => {
+    cache.query = value;
+  });
+  const words = computed(() => query.value.toLowerCase().split(/\s+/).filter(Boolean));
+  const categories = computed(() => [...new Set(articles.value.map((item) => item.category))]);
+  const matches = computed(() => articles.value.filter((item) => words.value.every((word) => (item.title + " " + item.category + " " + item.text).toLowerCase().includes(word))).sort((a, b) => hits(b) - hits(a)));
+  const hits = (item) => words.value.filter((word) => item.title.toLowerCase().includes(word)).length;
+  const device = boardDevice();
+  const suggested = computed(() => {
+    if (!device) return [];
+    const fits = articles.value.filter((item) => device.test(item.category) || device.test(item.title));
+    return fits.length < articles.value.length ? fits.slice(0, 3) : [];
+  });
+  const open = (id) => board.router.push({ path: "/knowledge", query: id ? { id } : {} });
+  window.copy = board.copy;
+  window.jump = open;
+  const page = boardLoader(() => __async(null, null, function* () {
+    if (!articles.value.length) {
+      const data = yield boardGet("/user/knowledge/fetch?language=" + boardLocale());
+      articles.value = cache.articles = Object.values(data).flat().map((item) => __spreadValues(__spreadValues({}, item), boardPlainText(item.body)));
+    }
+    const id = Number(route.query.id);
+    article.value = !id ? null : articles.value.find((item) => item.id === id) || (yield boardGet("/user/knowledge/fetch?id=" + id + "&language=" + boardLocale()));
+  }));
+  const scroller = () => document.querySelector("section.cus-scroll-y");
+  board.onMounted(() => __async(null, null, function* () {
+    yield page.run();
+    if (!article.value) requestAnimationFrame(() => {
+      if (scroller()) scroller().scrollTop = cache.position;
+    });
+  }));
+  function row(item, excerpt) {
+    const found = words.value.length ? item.text.toLowerCase().indexOf(words.value[0]) : -1;
+    const source = found < 0 ? item.intro : item.text, at = Math.max(0, found - 40);
+    const text = (at ? "…" : "") + source.slice(at, at + 130) + (source.length > at + 130 ? "…" : "");
+    const remember = () => {
+      if (!article.value && scroller()) cache.position = scroller().scrollTop;
+    };
+    return h("li", { key: item.id }, h("a", { href: "#/knowledge?id=" + item.id, onClick: remember }, [
+      h("strong", boardMark(item.title, words.value)),
+      excerpt && text && h("span", { class: "qb-muted" }, boardMark(text, words.value))
+    ]));
+  }
+  function list() {
+    const ticket = [boardSay("ticket"), () => board.router.push("/ticket")];
+    if (!articles.value.length) return boardNotice(boardSay("noGuides"), ticket);
+    const jump = (index) => document.getElementById("qb-category-" + index).scrollIntoView({ behavior: "smooth" });
+    return [
+      h("header", { class: "qb-head" }, [
+        h("h2", boardSay("guides")),
+        h("input", {
+          type: "search",
+          class: "qb-search",
+          value: query.value,
+          placeholder: boardSay("search"),
+          "aria-label": boardSay("search"),
+          onInput: (event) => {
+            query.value = event.target.value;
+          }
+        })
+      ]),
+      words.value.length ? matches.value.length ? h("section", { class: "qb-panel", "aria-live": "polite" }, h("ul", { class: "qb-list" }, matches.value.map((item) => row(item, true)))) : boardNotice(boardSay("noMatch", { query: query.value.trim() }), ticket) : h("div", { class: "qb-guides" }, [
+        categories.value.length > 1 && h("nav", { "aria-label": boardSay("guides") }, categories.value.map((name, index) => h("button", { type: "button", key: name, onClick: () => jump(index) }, name))),
+        h("div", [
+          suggested.value.length > 0 && h("section", { class: "qb-panel is-suggested" }, [
+            h("h3", boardSay("device")),
+            h("ul", { class: "qb-list" }, suggested.value.map((item) => row(item, true)))
+          ]),
+          ...categories.value.map((name, index) => h("section", { key: name, class: "qb-panel", id: "qb-category-" + index }, [
+            h("h3", name),
+            h("ul", { class: "qb-list" }, articles.value.filter((item) => item.category === name).map((item) => row(item, false)))
+          ]))
+        ])
+      ])
+    ];
+  }
+  const rendered = computed(() => {
+    var _a;
+    const page2 = boardParse((_a = article.value) == null ? void 0 : _a.body);
+    const first = page2.body.firstElementChild;
+    if ((first == null ? void 0 : first.tagName) === "H1" && first.textContent.trim() === article.value.title.trim()) first.remove();
+    const headings = [...page2.querySelectorAll("h2, h3")].map((heading, index) => {
+      heading.id = "qb-part-" + index;
+      return { id: heading.id, text: heading.textContent, sub: heading.tagName === "H3" };
+    });
+    page2.querySelectorAll("pre").forEach((block) => {
+      const frame = page2.createElement("div"), button = page2.createElement("button");
+      frame.className = "qb-code";
+      button.type = "button";
+      button.dataset.copy = "";
+      button.textContent = boardSay("copy");
+      block.replaceWith(frame);
+      frame.append(block, button);
+    });
+    page2.querySelectorAll("table").forEach((table) => {
+      const frame = page2.createElement("div");
+      frame.className = "qb-table";
+      table.replaceWith(frame);
+      frame.append(table);
+    });
+    page2.querySelectorAll('a[href^="http"]').forEach((link) => {
+      link.target = "_blank";
+      link.rel = "noopener";
+    });
+    return { html: page2.body.innerHTML, headings };
+  });
+  function read() {
+    const { html, headings } = rendered.value, { title, category, updated_at, id } = article.value;
+    const more = articles.value.filter((item) => item.category === category && item.id !== id).slice(0, 5);
+    const copyCode = (event) => {
+      var _a;
+      if (((_a = event.target.dataset) == null ? void 0 : _a.copy) !== void 0) board.copy(event.target.previousElementSibling.textContent.trim());
+    };
+    return [
+      h("button", { type: "button", class: "qb-back", onClick: () => open() }, boardSay("allGuides")),
+      h("div", { class: ["qb-reader", headings.length > 2 && "has-contents"] }, [
+        h("article", { class: "qb-panel", dir: "auto" }, [
+          h("h1", title),
+          h("p", { class: "qb-muted" }, boardSay("updated", { date: boardDate(updated_at) })),
+          h("div", { key: id, class: "markdown-body custom-html-style", innerHTML: html, onClick: copyCode })
+        ]),
+        headings.length > 2 && h("nav", { "aria-label": boardSay("onPage") }, [h("h3", boardSay("onPage")), headings.map((item) => h("button", {
+          type: "button",
+          key: item.id,
+          class: { "is-sub": item.sub },
+          onClick: () => document.getElementById(item.id).scrollIntoView({ behavior: "smooth" })
+        }, item.text))]),
+        h("footer", [
+          more.length > 0 && h("section", { class: "qb-panel" }, [h("h3", boardSay("more", { category })), h("ul", { class: "qb-list" }, more.map((item) => row(item, false)))]),
+          h("p", { class: "qb-muted" }, [boardSay("stuck") + " ", h("a", { href: "#/ticket" }, boardSay("ticket"))])
+        ])
+      ])
+    ];
+  }
+  return () => boardPage(page.show(() => article.value ? read() : list()));
+} });
+document.documentElement.lang = boardLocale();
+const boardStyle = document.createElement("style");
+boardStyle.textContent = boardStyles;
+document.head.append(boardStyle);

@@ -91,6 +91,9 @@ Route::get('/' . admin_setting('secure_path', admin_setting('frontend_admin_path
     ]);
 });
 
+Route::get('/media/{name}', [\App\Http\Controllers\V2\Admin\MediaController::class, 'show'])
+    ->where('name', '[0-9a-f]{32}\.(png|jpg|webp|gif)');
+
 Route::get('/' . (admin_setting('subscribe_path', 's')) . '/{token}', [\App\Http\Controllers\V1\Client\ClientController::class, 'subscribe'])
     ->middleware('client')
     ->name('client.subscribe');
