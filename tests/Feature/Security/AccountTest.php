@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Laravel\Sanctum\PersonalAccessToken;
 use Tests\TestCase;
 
 class AccountTest extends TestCase
@@ -197,6 +198,58 @@ class AccountTest extends TestCase
         $this->assertNull($user->password_algo);
         $this->assertNull($user->password_salt);
         $this->assertTrue(password_verify('Passw0rd!', $user->password));
+    }
+
+    public function test_a_login_cannot_undo_a_password_reset_at_the_same_moment(): void
+    {
+        foreach (['md5salt', null] as $algorithm) {
+            $user = $this->account([
+                'email' => ($algorithm ?? 'bcrypt') . '@example.test', 'password_algo' => $algorithm, 'password_salt' => 'salt',
+                'password' => $algorithm ? md5('Passw0rd!salt') : password_hash('Passw0rd!', PASSWORD_DEFAULT),
+            ]);
+            // The reset comes when the login has read the old password and not yet checked it.
+            $new = password_hash('N3w-passw0rd', PASSWORD_DEFAULT);
+            $armed = true;
+            User::retrieved(function (User $read) use ($user, $new, &$armed) {
+                if ($armed && $read->is($user)) {
+                    $armed = false;
+                    DB::table('v2_user')->where('id', $user->id)->update(['password' => $new, 'password_algo' => null, 'password_salt' => null]);
+                }
+            });
+            $login = fn (string $password) => $this->postJson(self::PASSPORT . 'login', ['email' => $user->email, 'password' => $password]);
+            $login('Passw0rd!')->assertStatus(400);
+            $this->assertFalse($armed);
+            $this->assertSame($new, $user->refresh()->password);
+            $this->assertSame(0, $user->tokens()->count());
+            $login('N3w-passw0rd')->assertOk();
+        }
+    }
+
+    public function test_two_devices_can_sign_in_with_an_imported_password_at_once(): void
+    {
+        $user = $this->account(['password' => md5('Passw0rd!salt'), 'password_algo' => 'md5salt', 'password_salt' => 'salt']);
+        $login = fn () => $this->postJson(self::PASSPORT . 'login', ['email' => $user->email, 'password' => 'Passw0rd!']);
+        $armed = true;
+        User::retrieved(function () use ($login, &$armed) {
+            if ($armed) {
+                $armed = false;
+                $login()->assertOk();
+            }
+        });
+        $login()->assertOk();
+        $this->assertFalse($armed);
+        $this->assertSame(2, $user->tokens()->count());
+    }
+
+    public function test_a_session_that_starts_during_a_password_reset_ends_with_it(): void
+    {
+        $user = $this->account();
+        PersonalAccessToken::creating(function () use ($user) {
+            DB::table('v2_user')->where('id', $user->id)->update(['password' => password_hash('N3w-passw0rd', PASSWORD_DEFAULT)]);
+            (new AuthService($user))->removeAllSessions();
+        });
+        $this->postJson(self::PASSPORT . 'login', ['email' => $user->email, 'password' => 'Passw0rd!'])->assertStatus(400);
+        $this->assertSame(0, $user->tokens()->count());
     }
 
     public function test_no_login_mail_is_sent_without_a_site_address(): void

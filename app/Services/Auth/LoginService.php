@@ -7,6 +7,7 @@ use App\Services\AuthService;
 use App\Services\Plugin\HookManager;
 use App\Utils\CacheKey;
 use App\Utils\Helper;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 
 class LoginService
@@ -47,14 +48,13 @@ class LoginService
         }
 
         // 验证密码
-        if (
-            !Helper::multiPasswordVerify(
-                $user->password_algo,
-                $user->password_salt,
-                $password,
-                $user->password
-            )
-        ) {
+        $fits = static fn (User $user): bool => (bool) Helper::multiPasswordVerify(
+            $user->password_algo,
+            $user->password_salt,
+            $password,
+            $user->password
+        );
+        if (!$fits($user)) {
             return [false, [400, __('Incorrect email or password')]];
         }
         RateLimiter::clear($limitKey);
@@ -64,16 +64,30 @@ class LoginService
             return [false, [400, __('Your account has been suspended')]];
         }
 
+        // A reset can change the password after the check above. Then the new one stays, and the old one signs nobody in.
+        $checked = $user->password;
         // Accounts imported from V2board can still have a fast hash such as MD5.
-        if ($user->password_algo) {
-            $user->password = password_hash($password, PASSWORD_DEFAULT);
-            $user->password_algo = null;
-            $user->password_salt = null;
-        }
+        $upgraded = $user->password_algo ? password_hash($password, PASSWORD_DEFAULT) : null;
+        $user = DB::transaction(function () use ($user, $checked, $upgraded, $fits) {
+            $user = User::lockForUpdate()->find($user->id);
+            // Another device can also have replaced the old hash of the same password.
+            if (!$user || ($user->password !== $checked && !$fits($user))) {
+                return null;
+            }
+            if ($upgraded && $user->password_algo) {
+                $user->password = $upgraded;
+                $user->password_algo = null;
+                $user->password_salt = null;
+            }
+            // 更新最后登录时间
+            $user->last_login_at = time();
+            $user->save();
 
-        // 更新最后登录时间
-        $user->last_login_at = time();
-        $user->save();
+            return $user;
+        });
+        if (!$user) {
+            return [false, [400, __('Incorrect email or password')]];
+        }
 
         HookManager::call('user.login.after', $user);
         return [true, $user];

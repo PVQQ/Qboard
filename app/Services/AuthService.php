@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\ApiException;
 use App\Models\User;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -26,6 +27,11 @@ class AuthService
             ['*'], // abilities
             now()->addYear() // expiration
         );
+        // A password change ends all sessions, but it could not know of this one yet.
+        if (User::whereKey($this->user->id)->value('password') !== $this->user->password) {
+            $token->accessToken->delete();
+            throw new ApiException(__('Incorrect email or password'), 400);
+        }
 
         // Format token: remove ID prefix and add Bearer
         $tokenParts = explode('|', $token->plainTextToken);
