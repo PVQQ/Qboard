@@ -61,6 +61,14 @@ class Order extends Model
         return ($this->payment_attempt['state'] ?? null) === 'processing';
     }
 
+    /** The buyer may still pay on this page. The extra hour covers late notices. */
+    public function checkoutOpen(): bool
+    {
+        $attempt = $this->payment_attempt;
+        return ($attempt['state'] ?? null) === 'open' && isset($attempt['session'])
+            && ($attempt['expires_at'] ?? 0) + 3600 > time();
+    }
+
     const STATUS_PENDING = 0; // 待支付
     const STATUS_PROCESSING = 1; // 开通中
     const STATUS_CANCELLED = 2; // 已取消

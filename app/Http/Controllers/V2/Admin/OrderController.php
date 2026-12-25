@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\OrderUpdate;
 use App\Models\Order;
 use App\Models\Plan;
 use App\Models\User;
+use App\Services\CheckoutSettlement;
 use App\Services\OrderService;
 use App\Services\PlanService;
 use App\Services\UserService;
@@ -150,11 +151,38 @@ class OrderController extends Controller
         if ($order->status !== 0)
             return $this->fail([400, '只能对待支付的订单进行操作']);
 
+        $settled = CheckoutSettlement::run($order);
+        if ($settled === CheckoutSettlement::PAID) {
+            return $this->success(true);
+        }
+        if ($settled === CheckoutSettlement::WAITING || $order->refresh()->checkoutOpen()) {
+            return $this->fail($this->blockedReason($order));
+        }
+
+        // The buyer can open a payment page between that look at the gateway and the lock on the order.
+        $confirm = function (Order $locked) use ($settled): bool {
+            if ($locked->checkoutOpen()
+                || ($settled !== CheckoutSettlement::UNKNOWN && $locked->awaitingPaymentResult())) {
+                throw new \DomainException('The buyer may still pay');
+            }
+            return true;
+        };
         $orderService = new OrderService($order);
-        if (!$orderService->paid('manual_operation')) {
-            return $this->fail([500, '更新失败']);
+        if (!$orderService->paid('manual_operation', $confirm)) {
+            return $this->fail($orderService->paymentRejected() ? $this->blockedReason($order) : [500, '更新失败']);
         }
         return $this->success(true);
+    }
+
+    private function blockedReason(Order $order): array
+    {
+        $order->refresh();
+        return match (true) {
+            (int) $order->status !== Order::STATUS_PENDING => [409, '订单状态已更新，请刷新'],
+            $order->awaitingPaymentResult() => [409, '支付渠道仍在处理这笔付款，请等待结果'],
+            $order->checkoutOpen() => [409, '暂时无法关闭买家的付款页面，请稍后重试'],
+            default => [400, '更新失败'],
+        };
     }
 
     public function cancel(Request $request)
@@ -168,8 +196,8 @@ class OrderController extends Controller
             return $this->fail([400, '只能对待支付的订单进行操作']);
 
         $orderService = new OrderService($order);
-        if (!$orderService->cancel()) {
-            return $this->fail([400, '更新失败']);
+        if (!$orderService->cancel(override: true)) {
+            return $this->fail($this->blockedReason($order));
         }
         return $this->success(true);
     }

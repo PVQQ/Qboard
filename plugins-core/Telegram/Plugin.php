@@ -37,6 +37,7 @@ class Plugin extends AbstractPlugin
     $this->listen('ticket.create.after', [$this, 'sendTicketNotify'], 10);
     $this->listen('ticket.reply.user.after', [$this, 'sendTicketNotify'], 10);
     $this->listen('payment.notify.success', [$this, 'sendPaymentNotify'], 10);
+    $this->listen('payment.notify.unapplied', [$this, 'sendUnappliedPaymentNotify'], 10);
   }
 
   public function sendPaymentNotify(Order $order): void
@@ -70,6 +71,24 @@ class Plugin extends AbstractPlugin
       $order->trade_no
     );
     $this->telegramService->sendMessageWithAdmin($message, !$adminOnly);
+  }
+
+  // Money without a matching order needs a person, so this ignores the success notice switch.
+  public function sendUnappliedPaymentNotify(array $payment): void
+  {
+    $this->telegramService->sendMessageWithAdmin(sprintf(
+      "⚠️收到付款，但未能自动开通订单\n" .
+      "———————————————\n" .
+      "支付接口：%s\n" .
+      "到账金额：%s\n" .
+      "本站订单：`%s`\n" .
+      "付款编号：%s\n" .
+      "请核对后退款或人工处理",
+      Helper::escapeMarkdown($payment['channel']),
+      $payment['amount'],
+      $payment['order']->trade_no,
+      $payment['reference']
+    ));
   }
 
   public function sendTicketNotify(Ticket $ticket): void

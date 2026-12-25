@@ -11,6 +11,7 @@ use App\Models\TrafficResetLog;
 use App\Models\User;
 use App\Services\Plugin\HookManager;
 use App\Utils\Helper;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Carbon\Carbon;
@@ -27,6 +28,7 @@ class OrderService
         Plan::PERIOD_THREE_YEARLY => 36
     ];
     private bool $paymentApplied = false;
+    private bool $paymentRejected = false;
     public $order;
     public $user;
 
@@ -386,14 +388,20 @@ class OrderService
         return $this->paymentApplied;
     }
 
+    /** The payment itself was refused, as opposed to an error while saving it. */
+    public function paymentRejected(): bool
+    {
+        return $this->paymentRejected;
+    }
+
     /**
-     * The optional gateway check runs on the locked order. A false result
+     * The optional check runs on the locked order. A false result
      * acknowledges a non-paying event. Invalid events must throw.
      * @param (\Closure(Order): bool)|null $confirm
      */
     public function paid(string $callbackNo, ?\Closure $confirm = null): bool
     {
-        $this->paymentApplied = false;
+        $this->paymentApplied = $this->paymentRejected = false;
         try {
             [$order, $shouldDispatch] = DB::transaction(function () use ($callbackNo, $confirm) {
                 $order = $this->lockCurrentOrder();
@@ -427,6 +435,7 @@ class OrderService
                 $this->paymentApplied = true;
             }
         } catch (\DomainException $e) {
+            $this->paymentRejected = true;
             Log::warning('Order payment rejected', ['order_id' => $this->order->id, 'reason' => $e->getMessage()]);
             return false;
         } catch (\Exception $e) {
@@ -436,12 +445,25 @@ class OrderService
         return true;
     }
 
-    public function cancel(bool $automatic = false): bool
+    /**
+     * @param bool $override Let an administrator cancel a delayed order after the gateway gave no answer.
+     */
+    public function cancel(bool $automatic = false, bool $override = false): bool
     {
+        if ($automatic && !$this->dueForTimeout()) {
+            return false;
+        }
+        // The buyer must not be able to pay for an order that no longer exists.
+        $settled = CheckoutSettlement::run($this->order);
+        $override = $override && $settled === CheckoutSettlement::UNKNOWN;
+        if ($settled !== CheckoutSettlement::CLEAR && !$override) {
+            return false;
+        }
+
         try {
-            $cancelledOrder = DB::transaction(function () use ($automatic) {
+            $cancelledOrder = DB::transaction(function () use ($automatic, $override) {
                 $order = $this->lockCurrentOrderWhenStatus(Order::STATUS_PENDING);
-                if (!$order || $order->awaitingPaymentResult()
+                if (!$order || $order->checkoutOpen() || (!$override && $order->awaitingPaymentResult())
                     || ($automatic && ($order->payment_attempt['expires_at'] ?? 0) > time())) {
                     return null;
                 }
@@ -473,6 +495,21 @@ class OrderService
             Log::error($e);
             return false;
         }
+    }
+
+    private function dueForTimeout(): bool
+    {
+        $order = $this->order->fresh();
+        if (!$order) {
+            return false;
+        }
+        $waiting = $order->awaitingPaymentResult();
+        if (!$waiting && ($order->payment_attempt['expires_at'] ?? 0) > time()) {
+            return false;
+        }
+        // This runs every minute. The gateway normally reports results itself, so ask it less often.
+        return !isset($order->payment_attempt['session'])
+            || Cache::add('payment_check:' . $order->id, 1, $waiting ? 3600 : 300);
     }
 
     private function setSpeedLimit($speedLimit)

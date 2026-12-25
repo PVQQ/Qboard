@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\User;
+use App\Services\CheckoutSettlement;
 use App\Services\CouponService;
 use App\Services\OrderService;
 use App\Services\PaymentService;
@@ -157,17 +158,31 @@ class OrderController extends Controller
             return $this->fail([400, __('Payment method is not available')]);
         }
         $paymentService = new PaymentService($payment->payment, $payment->id);
-        $order = DB::transaction(function () use ($order, $payment) {
+        $handling = null;
+        if ($payment->handling_fee_fixed || $payment->handling_fee_percent) {
+            $handling = (int) round(
+                $order->total_amount * ($payment->handling_fee_percent / 100) + $payment->handling_fee_fixed
+            );
+        }
+        // An open payment page belongs to one channel and one total. Close it before either changes.
+        $replaces = fn (Order $current) => $current->checkoutOpen()
+            && ((int) $current->payment_id !== (int) $payment->id || $current->handling_amount !== $handling);
+        if ($order->awaitingPaymentResult() || $replaces($order)) {
+            $settled = CheckoutSettlement::run($order);
+            if ($settled === CheckoutSettlement::PAID) {
+                return $this->fail([400, __('Order does not exist or has been paid')]);
+            }
+            if ($settled !== CheckoutSettlement::CLEAR) {
+                return $this->fail([409, __('Payment is still being confirmed, please try again later')]);
+            }
+        }
+        $order = DB::transaction(function () use ($order, $payment, $handling, $replaces) {
             $locked = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
-            if ((int) $locked->status !== Order::STATUS_PENDING || $locked->awaitingPaymentResult()) {
+            if ((int) $locked->status !== Order::STATUS_PENDING || $locked->awaitingPaymentResult()
+                || $replaces($locked)) {
                 return null;
             }
-            $locked->handling_amount = null;
-            if ($payment->handling_fee_fixed || $payment->handling_fee_percent) {
-                $locked->handling_amount = (int) round(
-                    $locked->total_amount * ($payment->handling_fee_percent / 100) + $payment->handling_fee_fixed
-                );
-            }
+            $locked->handling_amount = $handling;
             if ((int) $locked->payment_id !== (int) $payment->id) {
                 $locked->payment_attempt = isset($locked->payment_attempt['state']) ? null : $locked->payment_attempt;
             }
@@ -235,6 +250,13 @@ class OrderController extends Controller
         }
         $orderService = new OrderService($order);
         if (!$orderService->cancel()) {
+            $order->refresh();
+            if ((int) $order->status !== Order::STATUS_PENDING) {
+                return $this->fail([400, __('You can only cancel pending orders')]);
+            }
+            if ($order->awaitingPaymentResult() || $order->checkoutOpen()) {
+                return $this->fail([409, __('Payment is still being confirmed, please try again later')]);
+            }
             return $this->fail([400, __('Cancel failed')]);
         }
         return $this->success(true);

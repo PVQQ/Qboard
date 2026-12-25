@@ -79,11 +79,17 @@ class StatisticalService
             ->where('created_at', '<', $endAt)
             ->whereNotNull('invite_user_id')
             ->count();
-        $data['transfer_used_total'] = StatServer::where('created_at', '>=', $startAt)
-            ->where('created_at', '<', $endAt)
-            ->select(DB::raw('SUM(u) + SUM(d) as total'))
-            ->value('total') ?? 0;
+        $data['transfer_used_total'] = self::trafficOn(date('Y-m-d', $startAt));
         return $data;
+    }
+
+    /** Traffic on one calendar day in the traffic time zone. */
+    public static function trafficOn(string $date): int
+    {
+        [$start, $end] = TrafficCalendar::day($date);
+        return (int) StatServer::where('record_type', 'd')
+            ->where('record_at', '>=', $start)->where('record_at', '<', $end)
+            ->sum(DB::raw('u + d'));
     }
 
     /**
