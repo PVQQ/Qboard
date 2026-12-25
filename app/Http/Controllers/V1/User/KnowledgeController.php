@@ -53,7 +53,7 @@ class KnowledgeController extends Controller
     private function fetchList(Request $request)
     {
         $builder = $this->buildKnowledgeQuery(['id', 'category', 'title', 'updated_at', 'body'])
-            ->where('language', $request->input('language'))
+            ->where('language', $this->availableLanguage((string) $request->input('language')))
             ->orderBy('sort', 'ASC');
 
         $keyword = $request->input('keyword');
@@ -73,6 +73,15 @@ class KnowledgeController extends Controller
             ->groupBy('category');
 
         return $this->success($knowledges);
+    }
+
+    /** Many sites write their articles in one language. Show those rather than an empty page. */
+    private function availableLanguage(string $wanted): string
+    {
+        $available = $this->buildKnowledgeQuery(['language'])->distinct()->pluck('language');
+        $others = str_starts_with($wanted, 'zh') ? ['zh-CN', 'zh-TW', 'en-US'] : ['en-US', 'zh-CN'];
+
+        return collect([$wanted, ...$others])->intersect($available)->first() ?? $available->first() ?? $wanted;
     }
 
     private function buildKnowledgeQuery(array $select = ['*'])
