@@ -206,19 +206,15 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
     const {h, ref, computed} = board;
     const app = board.useApp(), user = board.useUser(), route = board.useRoute();
     const id = Number(route.params.plan_id);
-    const plan = ref(null), period = ref(null), code = ref(''), coupon = ref(null), checking = ref(false), sending = ref(false);
+    const plan = ref(null), period = ref(null), code = ref(''), coupon = ref(null), quote = ref(null), asking = ref(false), sending = ref(false);
+    const busy = computed(() => asking.value || sending.value);
     const periods = computed(() => [
         ...boardPeriods(plan.value),
         ...(plan.value.onetime_price != null ? ['onetime_price'] : []),
         // Only members of this plan can buy a reset.
         ...(plan.value.reset_price != null && boardActivePlan() === id ? ['reset_price'] : []),
     ]);
-    const price = computed(() => plan.value[period.value] || 0);
-    const discount = computed(() => {
-        if (!coupon.value) return 0;
-        const {type, value} = coupon.value;
-        return Math.min(price.value, type === 1 ? value : Math.round(price.value * value / 100));
-    });
+    const chosen = coupon => ({plan_id:id, period:period.value, coupon_code:coupon});
     const page = boardLoader(async () => {
         const [data] = await Promise.all([
             boardGet('/user/plan/fetch?id=' + id),
@@ -227,40 +223,45 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
         if (!data) return board.router.push('/plan');
         plan.value = data;
         period.value = periods.value.includes(route.query.period) ? route.query.period : periods.value[0];
+        if (period.value) calculate();
     });
     board.onMounted(page.run);
 
-    async function applyCoupon() {
-        if (!code.value.trim() || checking.value) return;
-        checking.value = true;
-        const checked = period.value;
+    let turn = 0, trying;
+    /** Asks the server for the total, so that it is the one of the order: with discounts, credit and balance. */
+    async function calculate(wanted = trying === undefined ? coupon.value?.code : trying) {
+        const mine = ++turn;
+        // Another period can be chosen before the answer comes. Here null means that the coupon was removed.
+        trying = wanted;
+        asking.value = true;
         let result = null;
         try {
-            result = (await board.http.post('/user/coupon/check', {code:code.value.trim(), plan_id:id, period:checked})).data || null;
+            result = (await board.http.post('/user/order/quote', chosen(wanted))).data || null;
         } catch {
             // The API client has already shown the reason.
         }
-        checking.value = false;
-        // The buyer chose another period in the meantime.
-        if (checked !== period.value) return applyCoupon();
-        coupon.value = result;
+        // The buyer chose something else in the meantime.
+        if (mine !== turn) return;
+        trying = undefined;
+        coupon.value = result && wanted ? {code:wanted, name:result.coupon_name} : null;
+        // A coupon can be limited to some periods.
+        if (!result && wanted) return calculate(null);
+        quote.value = result;
+        asking.value = false;
     }
     function choose(key) {
         period.value = key;
-        // A coupon can be limited to some periods, so check it again.
-        if (coupon.value) {
-            coupon.value = null;
-            applyCoupon();
-        }
-    }
-    async function save() {
-        const {data} = await board.http.post('/user/order/save', {plan_id:id, period:period.value, coupon_code:coupon.value?.code});
-        if (data) board.router.push('/order/' + data);
+        calculate();
     }
     async function order() {
-        if (sending.value || checking.value) return;
+        if (busy.value) return;
         sending.value = true;
+        // What the buyer has seen. The questions below take time.
+        const what = chosen(coupon.value?.code);
         try {
+            // The server refused, for example because the plan is sold out. Then the unpaid order must stay.
+            if (!quote.value) await calculate();
+            if (!quote.value) return;
             const {data:orders} = await board.http.get('/user/order/fetch');
             const unpaid = orders?.find(item => item.status === 0);
             if (unpaid) {
@@ -275,7 +276,8 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
             }
             const active = boardActivePlan();
             if (active && active !== id && !await boardAsk({content:board.text('请注意，变更订阅会导致当前订阅被覆盖。')})) return;
-            await save();
+            const {data:number} = await board.http.post('/user/order/save', what);
+            if (number) board.router.push('/order/' + number);
         } catch {
             // The API client has already shown the reason.
         } finally {
@@ -286,7 +288,7 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
     function option(key) {
         const single = !boardMonths[key], saving = boardSaving(plan.value, key);
         return h('label', {key, class:'qb-option'}, [
-            h('input', {type:'radio', name:'qb-term', checked:period.value === key, onChange:() => choose(key)}),
+            h('input', {type:'radio', name:'qb-term', checked:period.value === key, disabled:sending.value, onChange:() => choose(key)}),
             h('span', {class:'qb-grow'}, [
                 h('strong', boardSay(key)),
                 saving > 0 && h('b', boardSay('save', {n:saving})),
@@ -298,9 +300,10 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
             ]),
         ]);
     }
-    const total = () => h('p', {class:'qb-total'}, [
+    const minus = (name, amount) => h('p', {class:'qb-line'}, [h('span', name), h('span', {dir:'ltr'}, (amount < 0 ? '+' : '−') + boardMoney(Math.abs(amount)))]);
+    const total = () => h('p', {class:'qb-total', 'aria-live':'polite'}, [
         h('span', board.text('总计')),
-        h('strong', boardMoney(price.value - discount.value)),
+        h('strong', boardMoney(quote.value ? quote.value.total : plan.value[period.value])),
         h('span', {class:'qb-muted'}, app.appConfig?.currency),
     ]);
 
@@ -314,24 +317,27 @@ const BoardCheckout = board.define({name:'BoardCheckout', setup() {
                 h('fieldset', {class:'qb-panel'}, [h('legend', boardSay('howLong')), periods.value.map(option)]),
                 description && h('div', {class:'qb-included'}, [h('h3', boardSay('included')), description]),
             ]),
-            h('aside', {class:'qb-panel qb-order'}, [
+            h('aside', {class:['qb-panel qb-order', asking.value && 'is-old']}, [
                 h('h3', boardSay('order')),
-                h('p', {class:'qb-line'}, [h('span', plan.value.name + ', ' + boardSay(period.value)), h('span', boardMoney(price.value))]),
-                discount.value > 0 && h('p', {class:'qb-line'}, [
-                    h('span', [coupon.value.name, h('button', {type:'button', class:'qb-link', onClick:() => { coupon.value = null; code.value = ''; }}, boardSay('remove'))]),
-                    h('span', '−' + boardMoney(discount.value)),
-                ]),
-                !coupon.value && h('form', {class:'qb-coupon', onSubmit:event => { event.preventDefault(); applyCoupon(); }}, [
-                    h('input', {value:code.value, placeholder:boardSay('coupon'), 'aria-label':boardSay('coupon'), autocomplete:'off',
+                h('p', {class:'qb-line'}, [h('span', plan.value.name + ', ' + boardSay(period.value)), h('span', boardMoney(quote.value && !asking.value ? quote.value.price : plan.value[period.value]))]),
+                coupon.value && minus([coupon.value.name, h('button', {type:'button', class:'qb-link', disabled:busy.value, onClick:() => { code.value = ''; calculate(null); }}, boardSay('remove'))], quote.value.coupon),
+                quote.value && [
+                    quote.value.member !== 0 && minus(boardSay('memberDiscount'), quote.value.member),
+                    quote.value.credit !== 0 && minus(boardSay('planCredit'), quote.value.credit),
+                    quote.value.balance !== 0 && minus(boardSay('fromBalance'), quote.value.balance),
+                ],
+                !coupon.value && h('form', {class:'qb-coupon', onSubmit:event => { event.preventDefault(); if (code.value.trim() && !busy.value) calculate(code.value.trim()); }}, [
+                    h('input', {value:code.value, placeholder:boardSay('coupon'), 'aria-label':boardSay('coupon'), autocomplete:'off', disabled:sending.value,
                         onInput:event => { code.value = event.target.value; }}),
-                    h('button', {class:'qb-button is-quiet', disabled:checking.value || !code.value.trim()}, boardSay('apply')),
+                    h('button', {class:'qb-button is-quiet', disabled:busy.value || !code.value.trim()}, boardSay('apply')),
                 ]),
                 h('div', {class:'qb-pay'}, [
                     total(),
-                    h('button', {type:'button', class:'qb-button', disabled:sending.value || checking.value, onClick:order}, boardSay('placeOrder')),
+                    h('button', {type:'button', class:'qb-button', disabled:busy.value, onClick:order}, boardSay('placeOrder')),
                 ]),
                 policies.length > 0 && h('p', {class:'qb-muted qb-policies'}, [h('span', boardSay('accept')), ...policies]),
-                h('p', {class:'qb-muted'}, boardSay('nextPage')),
+                // Without an answer from the server, this is only the price.
+                h('p', {class:'qb-muted'}, boardSay(quote.value || asking.value ? 'choosePay' : 'nextPage')),
             ]),
         ]),
     ])); };

@@ -43,6 +43,13 @@ const user = {id:2, uuid:'fixture', email:'buyer@example.test', plan_id:1, expir
 
 let guideRequests = 0;
 
+/** Ten percent off with the coupon, which is not for a reset, 1.00 for the member and 2.50 from the balance. */
+function quote({plan_id, period, coupon_code}) {
+    const price = plans.find(({id}) => id === Number(plan_id))?.[period];
+    if (!price || plan_id === '3' || coupon_code && (coupon_code !== 'TEN' || period === 'reset_price')) return null;
+    const coupon = coupon_code ? price / 10 : 0;
+    return {price, coupon, coupon_name:coupon_code ? 'Ten off' : null, member:100, credit:0, balance:250, total:price - coupon - 350};
+}
 async function member(test, {info = user, orders = [], signedIn = true, articles = guides, locale = 'en-US'} = {}) {
     const html = execFileSync('php', ['tests/Browser/render-traffic.php'], {encoding:'utf8'});
     const browser = await chromium.launch({executablePath:process.env.CHROME_BIN, headless:true});
@@ -72,13 +79,21 @@ async function member(test, {info = user, orders = [], signedIn = true, articles
                 guideRequests++;
                 await new Promise(resolve => setTimeout(resolve, delay));
             }
+            if (path.endsWith('/order/quote')) {
+                const own = delay;
+                // Only this answer is late.
+                delay = 0;
+                await new Promise(resolve => setTimeout(resolve, own));
+            }
             const id = Number(url.searchParams.get('id'));
+            const answer = quote(Object.fromEntries(new URLSearchParams(route.request().postData() || '')));
             const data = path.endsWith('/plan/fetch') ? (id ? plans.find(item => item.id === id) : plans)
                 : path.endsWith('/knowledge/fetch') ? articles : path.endsWith('/user/info') ? info
                 : path.endsWith('/comm/config') ? {tos_url:'/terms', currency:'USD', currency_symbol:'$', policies:{terms:'/terms', refund:'https://example.com/refund'}} : path.endsWith('/order/fetch') ? orders
-                : path.endsWith('/coupon/check') ? {name:'Ten off', type:2, value:10, code:'TEN'}
+                : path.endsWith('/order/quote') ? answer
                 : path.endsWith('/order/save') ? 'ORDER1' : path.endsWith('/order/cancel') ? true : {};
-            return route.fulfill({json:{data}});
+            // Laravel answers a refused coupon this way.
+            return data === null ? route.fulfill({status:400, json:{status:'fail', message:'Invalid coupon', data}}) : route.fulfill({json:{data}});
         });
         const open = async path => {
             await page.goto('https://shop.example.test/#' + path);
@@ -122,27 +137,73 @@ async function member(test, {info = user, orders = [], signedIn = true, articles
         await page.getByPlaceholder('Coupon code').fill('TEN');
         await page.getByRole('button', {name:'Apply'}).click();
         await page.getByText('−$2.00').waitFor();
-        assert.match(await text(), /Total\s+\$18\.00\s+USD[\s\S]*By placing this order you accept:\s+Terms of service\s+Refund policy/);
+        assert.match(await text(), /Ten off\s*Remove\s+−\$2\.00\s+Member discount\s+−\$1\.00\s+From your balance\s+−\$2\.50\s+Total\s+\$14\.50\s+USD[\s\S]*By placing this order you accept:\s+Terms of service\s+Refund policy/);
         await page.getByRole('button', {name:'Place order'}).click();
+        await page.getByRole('button', {name:'Confirm Cancel'}).waitFor();
+        // While the questions are open, the order stays as the buyer has seen it.
+        assert.equal(await page.locator('.qb-option input:not(:disabled), .qb-order button:not(:disabled)').count(), 0);
         await page.getByRole('button', {name:'Confirm Cancel'}).click();
         await page.locator('.n-dialog').filter({hasText:'overwrite'}).getByRole('button', {name:'Confirm'}).click();
         await page.waitForURL(/order\/ORDER1/);
         assert.deepEqual(sent, [
-            ['coupon/check', {code:'TEN', plan_id:'2', period:'month_price'}],
+            ['order/quote', {plan_id:'2', period:'month_price'}],
+            ['order/quote', {plan_id:'2', period:'month_price', coupon_code:'TEN'}],
             ['order/cancel', {trade_no:'OLD'}],
             ['order/save', {plan_id:'2', period:'month_price', coupon_code:'TEN'}],
         ]);
         console.log('PASS checkout with an unpaid order and another plan');
     }, {orders:[{status:0, trade_no:'OLD'}]});
 
-    await member(async ({page, open, sent}) => {
+    await member(async ({page, open, sent, text}) => {
         await open('/plan/2');
+        await page.getByPlaceholder('Coupon code').fill('TEN');
+        await page.getByRole('button', {name:'Apply'}).click();
+        await page.getByText('−$2.00').waitFor();
+        // The coupon is not for a reset, so it goes away and the rest stays right.
         await page.getByText('Reset used data').click();
+        await page.getByText('Invalid coupon').first().waitFor();
+        await page.getByPlaceholder('Coupon code').waitFor();
+        await page.getByText('$5.50').waitFor();
+        assert.doesNotMatch(await text(), /Ten off/);
+        sent.length = 0;
         await page.getByRole('button', {name:'Place order'}).click();
         await page.waitForURL(/order\/ORDER1/);
         assert.deepEqual(sent, [['order/save', {plan_id:'2', period:'reset_price'}]]);
         console.log('PASS checkout of a reset');
     }, {info:{...user, plan_id:2}});
+
+    await member(async ({page, open, sent, text, wait}) => {
+        await open('/plan/1');
+        await page.getByText('$1.50').waitFor();
+        // The answer for the year comes after the one for the month.
+        wait(400);
+        await page.getByText('1 year').click();
+        await page.locator('.qb-option').getByText('1 month', {exact:true}).click();
+        await page.waitForTimeout(700);
+        assert.match(await text(), /Total\s+\$1\.50/);
+        // The coupon counts, although another period is chosen before its answer comes.
+        await page.getByPlaceholder('Coupon code').fill('TEN');
+        wait(400);
+        await page.getByRole('button', {name:'Apply'}).click();
+        await page.getByText('1 year').click();
+        await page.locator('.qb-total strong').getByText('$41.50').waitFor();
+        assert.match(await text(), /Ten off\s*Remove\s+−\$5\.00/);
+        // A removed coupon does not come back that way.
+        wait(400);
+        await page.getByRole('button', {name:'Remove'}).click();
+        await page.locator('.qb-option').getByText('1 month', {exact:true}).click();
+        await page.locator('.qb-total strong').getByText('$1.50').waitFor();
+        await page.waitForTimeout(500);
+        assert.doesNotMatch(await text(), /Ten off/);
+        // The plan is sold out, so the unpaid order stays.
+        await open('/plan/3');
+        await page.getByText('Your balance, member discount').waitFor();
+        sent.length = 0;
+        await page.getByRole('button', {name:'Place order'}).click();
+        await page.waitForTimeout(300);
+        assert.deepEqual(sent.map(([path]) => path), ['order/quote']);
+        console.log('PASS checkout with late and refused answers');
+    }, {orders:[{status:0, trade_no:'OLD'}]});
 
     await member(async ({page, open, text}) => {
         await open('/knowledge');
