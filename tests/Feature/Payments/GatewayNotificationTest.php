@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
+use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -175,6 +176,83 @@ class GatewayNotificationTest extends TestCase
         $this->order->update(['payment_attempt' => $attempt]);
         $this->btcpay('Processing')->assertOk();
         $this->assertEquals($attempt, $this->order->fresh()->payment_attempt);
+    }
+
+    private function epayGateway(): void
+    {
+        $this->gateway('epay', 'EPay', [
+            'url' => 'https://pay.example.test', 'pid' => '1000', 'key' => 'epay-secret', 'type' => 'alipay',
+        ]);
+    }
+
+    /** The parameters of the payment link, signature included. */
+    private function epayLink(?string $referer): array
+    {
+        Sanctum::actingAs(User::first());
+        $link = $this->postJson('/api/v1/user/order/checkout', [
+            'trade_no' => 'ORDER001', 'method' => $this->order->payment_id,
+        ], array_filter(['Referer' => $referer]))->assertOk()->json('data');
+        parse_str(parse_url($link, PHP_URL_QUERY), $params);
+
+        return $params;
+    }
+
+    private function epay(array $params): TestResponse
+    {
+        return $this->post('/api/v1/guest/payment/notify/EPay/gateway', $params);
+    }
+
+    /** A callback with a signature that matches its content. */
+    private function signedEpay(array $extra = []): array
+    {
+        $params = $extra + [
+            'money' => '10.00', 'name' => 'ORDER001', 'out_trade_no' => 'ORDER001', 'pid' => '1000',
+            'trade_no' => '2026122500001', 'trade_status' => 'TRADE_SUCCESS', 'type' => 'alipay',
+        ];
+        ksort($params);
+
+        return $params + ['sign' => md5(urldecode(http_build_query($params)) . 'epay-secret'), 'sign_type' => 'MD5'];
+    }
+
+    public function test_epay_opens_the_order_for_a_signed_callback(): void
+    {
+        $this->epayGateway();
+        $this->epay(['sign' => md5('wrong')] + $this->signedEpay())->assertUnprocessable();
+        $this->assertOpened(false);
+        $this->epay($this->signedEpay())->assertOk()->assertSee('success');
+        $this->assertOpened(true);
+    }
+
+    public function test_the_return_address_keeps_the_domain_the_buyer_came_from(): void
+    {
+        $this->epayGateway();
+        foreach ([
+            'https://mirror.example.test:8443/plan?x=1' => 'https://mirror.example.test:8443/#/order/ORDER001',
+            'http://[2001:db8::1]:7001/' => 'http://[2001:db8::1]:7001/#/order/ORDER001',
+            'https://x&trade_status=TRADE_SUCCESS/' => 'https://shop.example.test/#/order/ORDER001',
+            'javascript://x/' => 'https://shop.example.test/#/order/ORDER001',
+        ] as $referer => $expected) {
+            $this->assertSame($expected, str_replace('panel.', 'shop.', $this->epayLink($referer)['return_url']));
+        }
+    }
+
+    /** Buyers see a signature for "...&notify_url=...&return_url=...&..." in their payment link. */
+    public static function partsOfAPaymentLink(): array
+    {
+        return [
+            'return address' => [['return_url' => 'https://x']],
+            'notification address' => [['notify_url' => 'https://x']],
+            'address hidden in a value' => [['param' => '1&return_url=https://x']],
+            'address hidden in a name' => [['return_url=https://x&param' => '1']],
+        ];
+    }
+
+    #[DataProvider('partsOfAPaymentLink')]
+    public function test_a_payment_link_cannot_be_turned_into_a_callback(array $part): void
+    {
+        $this->epayGateway();
+        $this->epay($this->signedEpay($part))->assertUnprocessable();
+        $this->assertOpened(false);
     }
 
     private function coinPayments(array $changes = [], string $query = ''): TestResponse
