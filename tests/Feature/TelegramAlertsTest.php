@@ -369,6 +369,7 @@ class TelegramAlertsTest extends TestCase
     public function test_reminders_continue_after_the_queue_was_away(): void
     {
         $this->configure(['enable_member_remind' => true]);
+        $this->travelTo(now()->setTime(11, 30));
         foreach ([1, 2, 3] as $chat) {
             $this->member("member$chat", ['telegram_id' => $chat, 'plan_id' => 1, 'transfer_enable' => 1000, 'expired_at' => now()->timestamp + 3600]);
         }
@@ -378,7 +379,6 @@ class TelegramAlertsTest extends TestCase
 
             return collect($schedule->events())->firstWhere('description', 'telegram:reminders')->filtersPass($this->app);
         };
-        $this->travelTo(now()->setTime(11, 30));
         $this->assertTrue($due());
         // The first message is sent, the second is not.
         $this->whileTheQueueIsAway(1, fn () => $this->runTask('telegram:reminders'));
