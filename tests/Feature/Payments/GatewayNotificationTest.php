@@ -73,11 +73,14 @@ class GatewayNotificationTest extends TestCase
         return $this->call('POST', "/api/v1/guest/payment/notify/$method/gateway", [], [], [], $headers, $body);
     }
 
-    private function coinbase(string $type, string $secret = 'webhook-key'): TestResponse
+    private function coinbase(string $type, string $secret = 'webhook-key', bool $withPrice = true): TestResponse
     {
         $body = json_encode(['event' => [
             'id' => "event of $type", 'type' => $type,
-            'data' => ['code' => 'CHARGE1', 'metadata' => ['outTradeNo' => 'ORDER001']],
+            'data' => [
+                'code' => 'CHARGE1', 'metadata' => ['outTradeNo' => 'ORDER001'],
+                'pricing' => $withPrice ? ['local' => ['amount' => '10.50', 'currency' => 'USD']] : [],
+            ],
         ]]);
 
         return $this->deliver('Coinbase', $body, [
@@ -91,6 +94,10 @@ class GatewayNotificationTest extends TestCase
         $this->gateway('coinbase', 'Coinbase', ['coinbase_webhook_key' => 'webhook-key']);
         foreach (['charge:created', 'charge:pending', 'charge:failed', 'charge:delayed'] as $type) {
             $this->coinbase($type)->assertOk();
+            $this->assertOpened(false);
+        }
+        foreach (['charge:confirmed', 'charge:resolved'] as $type) {
+            $this->coinbase($type, withPrice: false)->assertUnprocessable();
             $this->assertOpened(false);
         }
         $this->coinbase('charge:confirmed', 'wrong-key')->assertUnprocessable();
