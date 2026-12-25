@@ -88,7 +88,8 @@ class OrderService
                 'plan_id' => $plan->id,
                 'period' => $newPeriod,
                 'trade_no' => Helper::generateOrderNo(),
-                'total_amount' => (int) (optional($plan->prices)[$newPeriod] * 100),
+                // Without rounding, 19.99 * 100 becomes 1998.
+                'total_amount' => (int) round(optional($plan->prices)[$newPeriod] * 100),
             ]);
 
             $orderService = new self($order);
