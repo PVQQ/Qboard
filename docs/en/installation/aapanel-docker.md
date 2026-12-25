@@ -1,5 +1,7 @@
 # Xboard Deployment Guide for aaPanel + Docker Environment
 
+For an existing Xboard site, use the [upgrade guide](../../xboard-upgrade.md). The installation commands below are for a new site only.
+
 ## Table of Contents
 1. [Requirements](#requirements)
 2. [Quick Deployment](#quick-deployment)
@@ -74,6 +76,8 @@ git clone -b main --depth 1 https://github.com/PVQQ/Qboard.git ./
 cp compose.host.sample.yaml compose.yaml
 
 # Install dependencies and initialize
+touch .env
+mkdir -p .docker/.data storage/logs storage/theme plugins
 docker compose run -it --rm xboard php artisan xboard:install
 ```
 > ⚠️ Please save the admin dashboard URL, username, and password shown after installation

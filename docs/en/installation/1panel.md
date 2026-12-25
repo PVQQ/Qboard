@@ -1,5 +1,7 @@
 # Quick Deployment Guide for 1Panel
 
+For an existing Xboard site, use the [upgrade guide](../../xboard-upgrade.md). The installation commands below are for a new site only.
+
 This guide explains how to deploy Xboard using 1Panel.
 
 The Xboard container must run **PHP 8.2.37 or later**, with the latest security patch for its PHP release series. Host PHP is not required.
@@ -78,6 +80,8 @@ The file is gitignored so your edits survive `git pull`. See [docker-compose.md]
 
 5. Initialize Installation:
 ```bash
+touch .env
+mkdir -p .docker/.data storage/logs storage/theme plugins
 docker compose run -it --rm xboard php artisan xboard:install
 ```
 
