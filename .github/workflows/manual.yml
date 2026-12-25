@@ -1,0 +1,58 @@
+name: Manual
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['docs/**', 'README.md', '.github/workflows/manual.yml']
+  pull_request:
+    paths: ['docs/**', 'README.md', '.github/workflows/manual.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  # Pull requests only build. They must not hold up a release of the manual.
+  group: manual-${{ github.event.pull_request.number || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      artifact: ${{ steps.archive.outputs.name }}
+    steps:
+      # A second attempt of the same run needs an archive with another name.
+      - id: archive
+        run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build the manual and check its links
+        run: |
+          python3 -m pip install --disable-pip-version-check 'markdown-it-py==4.3.0'
+          node --check docs/manual/manual.js
+          python3 -B docs/manual/build.py public_manual
+          python3 -B docs/manual/check.py public_manual
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: public_manual
+          name: ${{ steps.archive.outputs.name }}
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
