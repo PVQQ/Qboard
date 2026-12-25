@@ -227,15 +227,32 @@ class GatewayNotificationTest extends TestCase
         $this->assertSame([], $this->reported);
         $this->btcpay('Expired', additionalStatus: 'PaidLate')->assertOk();
         $this->assertOpened(false);
-        $this->assertSame([['BTCPay', 'USD 10.50 (PaidLate)', 'ORDER001', 'invoice-1']], $this->reported);
+        $this->assertSame([['BTCPay', 'USD 10.50（账单金额，PaidLate）', 'ORDER001', 'invoice-1']], $this->reported);
     }
 
     public function test_a_failing_notice_does_not_affect_the_payment_message(): void
     {
         $this->btcpayGateway();
-        HookManager::register('payment.notify.unapplied', fn () => throw new \RuntimeException('Telegram is away'), 1);
+        $away = true;
+        HookManager::register('payment.notify.unapplied', function () use (&$away) {
+            if ($away) {
+                throw new \RuntimeException('Telegram is away');
+            }
+        }, 1);
         $this->order->update(['status' => Order::STATUS_CANCELLED]);
         $this->btcpay('Settled')->assertOk();
+        $this->assertSame([], $this->reported);
+        $away = false;
+        $this->btcpay('Settled')->assertOk();
+        $this->assertCount(1, $this->reported);
+    }
+
+    public function test_the_payment_for_an_order_opened_by_hand_is_no_surprise(): void
+    {
+        $this->btcpayGateway();
+        $this->order->update(['status' => Order::STATUS_COMPLETED, 'callback_no' => 'manual_operation']);
+        $this->btcpay('Settled')->assertOk();
+        $this->assertSame([], $this->reported);
     }
 
     public function test_a_pending_payment_does_not_touch_a_stripe_checkout(): void
@@ -300,7 +317,7 @@ class GatewayNotificationTest extends TestCase
         $this->epay($this->signedEpay())->assertOk();
         $this->assertSame([], $this->reported);
         $this->epay($this->signedEpay(['trade_no' => '2026122500002']))->assertOk()->assertSee('success');
-        $this->assertSame([['EPay', 'USD 10.50', 'ORDER001', '2026122500002']], $this->reported);
+        $this->assertSame([['EPay', 'USD 10.50（订单金额）', 'ORDER001', '2026122500002']], $this->reported);
     }
 
     public function test_the_return_address_keeps_the_domain_the_buyer_came_from(): void

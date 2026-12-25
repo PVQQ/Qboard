@@ -34,7 +34,7 @@ final class GatewayPayment
             // The buyer may have opened this page before choosing another channel with another fee.
             $due = $order->total_amount
                 + ((int) $order->payment_id === $channelId ? (int) $order->handling_amount : 0);
-            $amount = $price ? self::amount($price) : self::amount(['amount' => $due / 100, 'currency' => $currency]);
+            $amount = $price ? self::amount($price) : sprintf('%s %.2f（订单金额）', $currency, $due / 100);
 
             if ((int) $order->status !== Order::STATUS_PENDING) {
                 // Cancelled, or paid before with another payment.
@@ -77,7 +77,7 @@ final class GatewayPayment
     {
         return function (Order $order) use ($channel, $reference, $price, $reason): bool {
             if ($order->callback_no !== $reference) {
-                self::report($order, $channel, $reference, self::amount($price) . " ($reason)");
+                self::report($order, $channel, $reference, self::amount($price) . "（账单金额，{$reason}）");
             }
 
             return false;
@@ -94,10 +94,14 @@ final class GatewayPayment
         Log::warning('A payment was not applied to its order', [
             'order_id' => $order->id, 'channel' => $channel, 'reference' => $reference, 'amount' => $amount,
         ]);
+        if ($order->callback_no === 'manual_operation') {
+            return; // An administrator opened this order by hand, most likely because of this payment.
+        }
         // The order is locked here, and a slow notice must not hold it. So notify after the response.
         app()->terminating(function () use ($order, $channel, $reference, $amount): void {
             // Gateways repeat their messages. Report each payment once.
-            if (!Cache::add("payment_unapplied:$channel:$reference", 1, now()->addWeek())) {
+            $key = "payment_unapplied:$channel:$reference";
+            if (!Cache::add($key, 1, now()->addWeek())) {
                 return;
             }
             try {
@@ -105,6 +109,7 @@ final class GatewayPayment
                     'order' => $order, 'channel' => $channel, 'reference' => $reference, 'amount' => $amount,
                 ]);
             } catch (\Throwable $e) {
+                Cache::forget($key);
                 Log::error($e);
             }
         });
