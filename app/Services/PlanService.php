@@ -48,6 +48,12 @@ class PlanService
             ->first();
     }
 
+    // An expired subscription can retain its plan_id. Traffic exhaustion does not end a term.
+    public static function activePlanId(User $user, int $at): ?int
+    {
+        return $user->expired_at === null || $user->expired_at > $at ? $user->plan_id : null;
+    }
+
     /**
      * 检查指定计划是否可用于指定用户
      * 
@@ -57,16 +63,15 @@ class PlanService
      */
     public function isPlanAvailableForUser(Plan $plan, User $user): bool
     {
-        // 如果是续费
-        if ($user->plan_id === $plan->id) {
-            return $plan->renew;
+        $at = now()->timestamp;
+        if (self::activePlanId($user, $at) === $plan->id) {
+            return $plan->renew && ($plan->show || app(UserService::class)->isAvailable($user));
         }
 
-        // 如果是新购
-        return $plan->show && $plan->sell && $this->hasCapacity($plan);
+        return $plan->show && $plan->sell && $this->hasCapacity($plan, $at);
     }
 
-    public function validatePurchase(User $user, string $period): void
+    public function validatePurchase(User $user, string $period, ?int $at = null): void
     {
         if (!$this->plan) {
             throw new ApiException(__('Subscription plan does not exist'));
@@ -85,11 +90,13 @@ class PlanService
             return;
         }
 
-        if ($user->plan_id !== $this->plan->id && !$this->hasCapacity($this->plan)) {
+        $at ??= now()->timestamp;
+        $renewal = self::activePlanId($user, $at) === $this->plan->id;
+        if (!$renewal && !$this->hasCapacity($this->plan, $at)) {
             throw new ApiException(__('Current product is sold out'));
         }
 
-        $this->validatePlanAvailability($user);
+        $this->validatePlanAvailability($user, $renewal);
     }
 
     /**
@@ -147,14 +154,13 @@ class PlanService
         }
     }
 
-    protected function validatePlanAvailability(User $user): void
+    protected function validatePlanAvailability(User $user, bool $renewal): void
     {
-        $isNew = $user->plan_id !== $this->plan->id;
-        if ((!$this->plan->show && !$this->plan->renew) || ($isNew && (!$this->plan->show || !$this->plan->sell))) {
+        if (!$renewal && (!$this->plan->show || !$this->plan->sell)) {
             throw new ApiException(__('This subscription has been sold out, please choose another subscription'));
         }
 
-        if (!$this->plan->renew && $user->plan_id == $this->plan->id) {
+        if ($renewal && !$this->plan->renew) {
             throw new ApiException(__('This subscription cannot be renewed, please change to another subscription'));
         }
 
@@ -163,15 +169,15 @@ class PlanService
         }
     }
 
-    public function hasCapacity(Plan $plan): bool
+    public function hasCapacity(Plan $plan, ?int $at = null): bool
     {
         if ($plan->capacity_limit === null) {
             return true;
         }
 
         $activeUserCount = User::where('plan_id', $plan->id)
-            ->where(function ($query) {
-                $query->where('expired_at', '>=', time())
+            ->where(function ($query) use ($at) {
+                $query->where('expired_at', '>', $at ?? now()->timestamp)
                     ->orWhereNull('expired_at');
             })
             ->count();

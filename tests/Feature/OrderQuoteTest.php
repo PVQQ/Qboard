@@ -116,6 +116,47 @@ class OrderQuoteTest extends TestCase
         $this->assertSame([Order::TYPE_RENEWAL], Order::pluck('type')->all());
     }
 
+    public static function subscriptionTerms(): array
+    {
+        return [
+            'expired, sales closed' => [-60, ['sell' => 0], false, null],
+            'expired, hidden' => [-60, ['show' => 0], false, null],
+            'expired, full' => [-60, ['capacity_limit' => 1], true, null],
+            'expires now, sales closed' => [0, ['sell' => 0], false, null],
+            'expires now, last seat free' => [0, ['capacity_limit' => 1, 'renew' => 0], false, Order::TYPE_NEW_PURCHASE],
+            'expired, sales open' => [-60, [], false, Order::TYPE_NEW_PURCHASE],
+            'renewals closed' => [3600, ['renew' => 0], false, null],
+            'current, full and closed' => [3600, ['sell' => 0, 'capacity_limit' => 1], false, Order::TYPE_RENEWAL],
+            'lifetime, sales closed' => [null, ['sell' => 0], false, Order::TYPE_RENEWAL],
+        ];
+    }
+
+    #[DataProvider('subscriptionTerms')]
+    public function test_plan_detail_quote_and_purchase_agree_on_expiry(
+        ?int $seconds, array $settings, bool $occupied, ?int $expected
+    ): void {
+        $this->freezeTime();
+        $plan = $this->plan('Starter', 5);
+        $plan->update($settings);
+        $this->member([
+            'plan_id' => $plan->id, 'transfer_enable' => 1024,
+            'expired_at' => $seconds === null ? null : now()->timestamp + $seconds,
+        ]);
+        if ($occupied) {
+            $this->user->replicate()->forceFill([
+                'email' => 'other@example.test', 'uuid' => fake()->uuid(), 'token' => fake()->md5(), 'expired_at' => null,
+            ])->save();
+        }
+        $status = $expected === null ? 400 : 200;
+        $this->getJson('/api/v1/user/plan/fetch?id=' . $plan->id)->assertStatus($status);
+        foreach (['quote', 'save'] as $action) {
+            $this->postJson("/api/v1/user/order/$action", [
+                'plan_id' => $plan->id, 'period' => 'month_price',
+            ])->assertStatus($status);
+        }
+        $this->assertSame($expected === null ? [] : [$expected], Order::pluck('type')->all());
+    }
+
     public function test_a_quote_refuses_what_an_order_refuses(): void
     {
         $plan = $this->plan('Starter', 10);
