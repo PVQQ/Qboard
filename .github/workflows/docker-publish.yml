@@ -60,7 +60,7 @@ jobs:
           build-args: SOURCE_REVISION=${{ github.sha }}
           cache-from: type=gha,scope=qboard-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=qboard-${{ matrix.arch }},ignore-error=true
-          tags: ${{ github.event_name == 'pull_request' && 'qboard:test' || '' }
+          tags: ${{ github.event_name == 'pull_request' && 'qboard:test' || '' }}
           outputs: ${{ github.event_name == 'pull_request' && 'type=docker' || 'type=image,name=ghcr.io/pvqq/qboard,push-by-digest=true,name-canonical=true,push=true' }}
       - name: Test the PR locally without publishing
         if: github.event_name == 'pull_request'
