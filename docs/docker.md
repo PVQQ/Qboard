@@ -38,7 +38,7 @@ curl -I http://127.0.0.1:7001/
 
 ## 数据与更新
 
-- 镜像为 `ghcr.io/pvqq/qboard:latest`。查看[构建记录](https://github.com/PVQQ/Qboard/actions/workflows/docker-publish.yml)与[匿名拉取验证](https://github.com/PVQQ/Qboard/actions/workflows/public-image.yml)。建议把已验证的镜像摘要记录在 `compose.yaml` 中。
+- 镜像为 `ghcr.io/pvqq/qboard:latest`。[构建记录](https://github.com/PVQQ/Qboard/actions/workflows/docker-publish.yml)包含两个平台的匿名拉取、安装和升级结果。也可以[手动复测正式版](https://github.com/PVQQ/Qboard/actions/workflows/public-image.yml)。建议把已验证的镜像摘要记录在 `compose.yaml` 中。
 - 备份 `.env`、`.docker/.data`（默认 SQLite 和媒体）、插件、主题、上传文件、Redis 卷和实际使用的编排。备份放到站点目录外并限制访问。
 - 更新前先备份，在副本中验证，如使用固定摘要请先改成新摘要。停写后执行 `docker compose pull xboard && docker compose up -d --no-deps --force-recreate xboard`。检查启动日志和 `docker compose exec -T xboard php artisan migrate:status`。
 - 失败时停掉新实例，按[回退步骤](xboard-upgrade.md#验收与回退)恢复同一时间点的数据和镜像。保留原项目名和卷，避免启动空站。

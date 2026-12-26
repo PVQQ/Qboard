@@ -22,7 +22,7 @@ Qboard 是基于 [Xboard](https://github.com/cedar2025/Xboard) 的订阅管理�
 | **节点状态、倍率和流量** | **套餐内容逐项标明** |
 | [![节点列表](docs/images/admin-nodes.webp)](docs/nodes.md) | [![套餐的功能列表](docs/images/admin-plan-features.webp)](docs/plans.md) |
 
-**已有站点请先用备份试迁。** 当前版本仍在开发，尚未完成生产环境的迁移验证。请保留原站点、数据库和密钥，等试迁和回退都验证通过后再切换。
+**已有站点请先用备份试迁。** 自动化测试覆盖 Xboard `d826a3b` 的 MySQL 和 SQLite 迁移。真实节点、支付网关和自装插件仍需单独验证。请保留原站点、数据库和密钥，等试迁和回退都验证通过后再切换。
 
 ## 安装与升级
 

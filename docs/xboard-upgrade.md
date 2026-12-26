@@ -82,13 +82,14 @@ docker compose exec -T web php artisan migrate:status
 
 ## 源码部署
 
-使用 PHP 8.2.37 或更高的兼容补丁版、Composer 2、Git 和 Redis。用站点账户在原站旁新建目录。不要在旧 Xboard 仓库直接切换远端并强制重置。先记录试迁提交，正式部署使用同一个提交。
+使用 PHP 8.2.37 或更高的兼容补丁版、Composer 2、Git 和 Redis。用站点账户在原站旁新建目录。不要在旧 Xboard 仓库直接切换远端并强制重置。下面以 `v1.0.0` 为例，从正式版创建本地 `main` 分支，方便后续快进更新。记录试迁提交，正式部署使用同一个提交。
 
 ```bash
-git clone --recurse-submodules https://github.com/PVQQ/Qboard.git Qboard
-cd Qboard
-git rev-parse HEAD
-composer install --no-dev --prefer-dist --no-interaction
+git clone --branch v1.0.0 --recurse-submodules https://github.com/PVQQ/Qboard.git Qboard &&
+cd Qboard &&
+git switch -c main &&
+git rev-parse HEAD &&
+composer install --no-dev --prefer-dist --no-interaction &&
 composer check-platform-reqs --no-dev
 ```
 
