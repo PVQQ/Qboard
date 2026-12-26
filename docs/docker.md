@@ -43,6 +43,23 @@ curl -I http://127.0.0.1:7001/
 - 更新前先备份，在副本中验证，如使用固定摘要请先改成新摘要。停写后执行 `docker compose pull xboard && docker compose up -d --no-deps --force-recreate xboard`。检查启动日志和 `docker compose exec -T xboard php artisan migrate:status`。
 - 失败时停掉新实例，按[回退步骤](xboard-upgrade.md#验收与回退)恢复同一时间点的数据和镜像。保留原项目名和卷，避免启动空站。
 
+## 选择镜像版本
+
+| 标签 | 用途 |
+| --- | --- |
+| `latest` | GitHub 最新正式版。合并到主分支不会移动这个标签 |
+| `v1.0.0` | 固定正式版，适合生产部署 |
+| `main` | 主分支上通过镜像安装测试的开发版 |
+| `sha-xxxxxxx` | 指定构建，替换为提交号的前七位 |
+
+镜像同时提供 Linux AMD64 和 ARM64。发布正式版时，工作流直接使用已在两个平台验证的镜像，无需重新编译。长期部署建议在 `compose.yaml` 固定镜像摘要，另存配套数据库备份。
+
+```yaml
+services:
+  xboard:
+    image: ghcr.io/pvqq/qboard:v1.0.0
+```
+
 ## 从源码构建镜像
 
 如果无法访问 GHCR，在干净的 Qboard Git 检出目录中执行以下命令。构建过程需要访问 GitHub、Docker Hub、Alpine 和 Composer 软件源。请勿在已有站点目录构建，以免把运行数据带入构建上下文。

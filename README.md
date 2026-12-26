@@ -26,6 +26,10 @@ Qboard 是基于 [Xboard](https://github.com/cedar2025/Xboard) 的订阅管理�
 
 ## 安装与升级
 
+[正式版本](https://github.com/PVQQ/Qboard/releases) · [Docker 镜像](https://github.com/PVQQ/Qboard/pkgs/container/qboard) · [版本选择](https://pvqq.github.io/Qboard/docker.html#选择镜像版本)
+
+Docker 的 `latest` 跟随最新正式版，`main` 跟随开发分支。生产环境请固定验证过的版本或摘要。
+
 | 使用场景 | 操作指南 |
 | --- | --- |
 | 已有 Xboard | [Docker Compose、分离部署和源码升级](docs/xboard-upgrade.md) · [1Panel 迁移](docs/1panel-migration.md) |

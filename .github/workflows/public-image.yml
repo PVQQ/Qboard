@@ -1,44 +1,62 @@
 name: Public Docker image
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: ["Docker Build and Publish"]
-    types: [completed]
-    branches: [main]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      revision:
+        type: string
+        required: true
+    outputs:
+      digest:
+        value: ${{ jobs.check.outputs.digest }}
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
-  anonymous-install:
-    if: github.repository == 'PVQQ/Qboard' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+  check:
+    if: github.repository == 'PVQQ/Qboard'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
     steps:
-      - name: Pull without registry credentials and check both platforms
-        run: |
-          export DOCKER_CONFIG="$(mktemp -d)"
-          image=ghcr.io/pvqq/qboard:latest
-          docker manifest inspect "$image" > "$RUNNER_TEMP/manifest.json"
-          for arch in amd64 arm64; do
-            jq -e --arg arch "$arch" 'any(.manifests[].platform; .os == "linux" and .architecture == $arch)' "$RUNNER_TEMP/manifest.json"
-          done
-          docker pull "$image"
-          docker image inspect "$image" --format '{{index .RepoDigests 0}}'
-      - name: Install in a disposable directory and check the upgrade path
+      - name: Resolve both platforms without signing in
+        id: manifest
+        env:
+          TAG: ${{ inputs.tag || 'latest' }}
         run: |
           set -euo pipefail
-          cd "$(mktemp -d)"
-          touch .env
-          mkdir data
-          image=ghcr.io/pvqq/qboard:latest
-          run=(docker run --rm --network none -v "$PWD/.env:/www/.env" -v "$PWD/data:/www/.docker/.data")
-          "${run[@]}" -e ENABLE_SQLITE=true -e ENABLE_REDIS=true -e ADMIN_ACCOUNT=smoke@example.org "$image" php artisan xboard:install --no-interaction >install.log 2>&1
-          grep -Eq '^INSTALLED=(1|true)$' .env
-          test -s data/database.sqlite
-          before=$(grep '^APP_KEY=.' .env)
-          "${run[@]}" --entrypoint php "$image" artisan qboard:preflight
-          "${run[@]}" -e CACHE_DRIVER=array -e QUEUE_CONNECTION=sync -e SESSION_DRIVER=array "$image" php artisan migrate:status >status.log
-          grep -q '更新完毕' status.log
-          grep -q 'create_pages.*Ran' status.log
-          if grep -q Pending status.log; then exit 1; fi
-          test "$before" = "$(grep '^APP_KEY=.' .env)"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          repo=ghcr.io/pvqq/qboard
+          digest=$(docker buildx imagetools inspect "$repo:$TAG" | awk '/^Digest:/ {print $2}')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker manifest inspect "$repo@$digest" > manifest.json
+          for arch in amd64 arm64; do
+            jq -e --arg arch "$arch" 'any(.manifests[].platform; .os == "linux" and .architecture == $arch)' manifest.json
+          done
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$repo:$TAG = $digest"
+
+  install:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Pull anonymously and test installation and upgrade
+        env:
+          REVISION: ${{ inputs.revision }}
+          IMAGE: ghcr.io/pvqq/qboard@${{ needs.check.outputs.digest }}
+        run: |
+          export DOCKER_CONFIG="$(mktemp -d)"
+          docker pull "$IMAGE"
+          bash tests/docker-install.sh "$IMAGE" "$REVISION"

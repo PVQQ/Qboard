@@ -121,6 +121,7 @@ class OrderQuoteTest extends TestCase
         return [
             'expired, sales closed' => [-60, ['sell' => 0], false, null],
             'expired, hidden' => [-60, ['show' => 0], false, null],
+            'zero seats' => [-60, ['capacity_limit' => 0], false, null],
             'expired, full' => [-60, ['capacity_limit' => 1], true, null],
             'expires now, sales closed' => [0, ['sell' => 0], false, null],
             'expires now, last seat free' => [0, ['capacity_limit' => 1, 'renew' => 0], false, Order::TYPE_NEW_PURCHASE],

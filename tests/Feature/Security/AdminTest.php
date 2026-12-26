@@ -195,7 +195,7 @@ class AdminTest extends TestCase
     public function test_a_coupon_and_a_personal_discount_cannot_create_credit(): void
     {
         $plan = fn (string $name, int $price) => Plan::create([
-            'name' => $name, 'transfer_enable' => 10, 'sell' => 1, 'show' => 1, 'renew' => 1,
+            'name' => $name, 'transfer_enable' => 10, 'sell' => 1, 'show' => 1, 'renew' => 1, 'capacity_limit' => null,
             'prices' => [Plan::PERIOD_MONTHLY => $price],
         ]);
         $old = $plan('Old', 10);
