@@ -84,6 +84,8 @@ class OrderService
                 throw new ApiException(__('You have an unpaid or pending order, please try again later or cancel it'));
             }
 
+            // Re-read the plan after waiting for the user lock. A sale may have closed in the meantime.
+            $plan = Plan::whereKey($plan->id)->sharedLock()->firstOrFail();
             [$orderService] = self::draft($user, $plan, $period, $couponCode);
             $order = $orderService->order;
 
@@ -112,6 +114,8 @@ class OrderService
      */
     private static function draft(User $user, Plan $plan, string $period, ?string $couponCode): array
     {
+        $at = now()->timestamp;
+        (new PlanService($plan))->validatePurchase($user, $period, $at);
         $newPeriod = PlanService::getPeriodKey($period);
         // Without rounding, 19.99 * 100 becomes 1998.
         $price = (int) round(optional($plan->prices)[$newPeriod] * 100);
@@ -135,7 +139,7 @@ class OrderService
             $order->discount_amount = min($price, (int) round($order->discount_amount));
             $order->total_amount = $price - $order->discount_amount;
         }
-        $orderService->setOrderType($user);
+        $orderService->setOrderType($user, $at);
 
         return [$orderService, $price, $coupon];
     }
@@ -147,8 +151,6 @@ class OrderService
      */
     public static function quote(User $user, Plan $plan, string $period, ?string $couponCode = null): array
     {
-        (new PlanService($plan))->validatePurchase($user, $period);
-
         // The same steps as for a real order. One of them counts the use of the coupon, so take it back.
         DB::beginTransaction();
         try {
@@ -242,12 +244,13 @@ class OrderService
     }
 
 
-    public function setOrderType(User $user)
+    public function setOrderType(User $user, ?int $at = null)
     {
+        $activePlan = PlanService::activePlanId($user, $at ?? now()->timestamp);
         $order = $this->order;
         if ($order->period === Plan::PERIOD_RESET_TRAFFIC) {
             $order->type = Order::TYPE_RESET_TRAFFIC;
-        } else if ($user->plan_id !== NULL && $order->plan_id !== $user->plan_id && ($user->expired_at > time() || $user->expired_at === NULL)) {
+        } else if ($activePlan !== null && $order->plan_id !== $activePlan) {
             if (!(int) admin_setting('plan_change_enable', 1))
                 throw new ApiException('目前不允许更改订阅，请联系客服或提交工单操作');
             $order->type = Order::TYPE_UPGRADE;
@@ -259,7 +262,7 @@ class OrderService
             } else {
                 $order->total_amount = (int) ($order->total_amount - $order->surplus_amount);
             }
-        } else if (($user->expired_at === null || $user->expired_at > time()) && $order->plan_id == $user->plan_id) { // 用户订阅未过期或按流量订阅 且购买订阅与当前订阅相同 === 续费
+        } else if ($activePlan !== null && $order->plan_id === $activePlan) {
             $order->type = Order::TYPE_RENEWAL;
         } else { // 新购
             $order->type = Order::TYPE_NEW_PURCHASE;

@@ -14,7 +14,6 @@ use App\Services\CheckoutSettlement;
 use App\Services\CouponService;
 use App\Services\OrderService;
 use App\Services\PaymentService;
-use App\Services\PlanService;
 use App\Services\UserService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -87,9 +86,6 @@ class OrderController extends Controller
         }
 
         $plan = Plan::findOrFail($request->input('plan_id'));
-        $planService = new PlanService($plan);
-
-        $planService->validatePurchase($user, $request->input('period'));
 
         $order = OrderService::createFromRequest(
             $user,

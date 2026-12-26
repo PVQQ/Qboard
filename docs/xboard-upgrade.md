@@ -82,13 +82,14 @@ docker compose exec -T web php artisan migrate:status
 
 ## 源码部署
 
-使用 PHP 8.2.37 或更高的兼容补丁版、Composer 2、Git 和 Redis。用站点账户在原站旁新建目录。不要在旧 Xboard 仓库直接切换远端并强制重置。先记录试迁提交，正式部署使用同一个提交。
+使用 PHP 8.2.37 或更高的兼容补丁版、Composer 2、Git 和 Redis。用站点账户在原站旁新建目录。不要在旧 Xboard 仓库直接切换远端并强制重置。下面以 `v1.0.0` 为例，从正式版创建本地 `main` 分支，方便后续快进更新。记录试迁提交，正式部署使用同一个提交。
 
 ```bash
-git clone --recurse-submodules https://github.com/PVQQ/Qboard.git Qboard
-cd Qboard
-git rev-parse HEAD
-composer install --no-dev --prefer-dist --no-interaction
+git clone --branch v1.0.0 --recurse-submodules https://github.com/PVQQ/Qboard.git Qboard &&
+cd Qboard &&
+git switch -c main &&
+git rev-parse HEAD &&
+composer install --no-dev --prefer-dist --no-interaction &&
 composer check-platform-reqs --no-dev
 ```
 
@@ -106,6 +107,16 @@ php artisan migrate:status
 ```
 
 将站点根目录指向新目录的 `public`，更新队列、计划任务、Octane 和 WebSocket 的工作目录并重启。检查旧进程已退出。后续升级可重新部署已验证的提交，重复上述检查。
+
+### 后续更新 Qboard 源码
+
+仅适用于已经安装 Qboard 的 Git 工作目录。使用站点账户，在原 `main` 分支上操作。先备份、试迁并暂停写入。需要 Bash、Git、PHP、flock 和 Composer 2（全局命令或自行校验的 `composer.phar`）。Docker 用户请按上面的镜像步骤更新。
+
+```bash
+bash update.sh v1.0.0
+```
+
+指定正式版时脚本只快进到该版本。省略版本号会跟随 `origin/main` 开发分支。脚本不会丢弃已跟踪文件的本地修改，不会强制回退或放宽数据目录权限。出现错误时保持停写，检查失败步骤。代码、依赖或数据库可能已部分更新，修复后重试同一版本或恢复一致的备份。成功后重启应用和后台进程。
 
 ## 验收与回退
 

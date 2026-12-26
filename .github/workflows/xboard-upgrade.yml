@@ -1,9 +1,12 @@
 name: Xboard upgrade
 on:
   workflow_dispatch:
+  pull_request:
+    paths: ['update.sh', '.github/workflows/xboard-upgrade.yml', 'database/migrations/**']
   push:
     branches: [main]
     paths:
+      - 'update.sh'
       - '.github/workflows/xboard-upgrade.yml'
       - 'database/migrations/**'
       - 'app/Console/Commands/CheckNodeMigration.php'

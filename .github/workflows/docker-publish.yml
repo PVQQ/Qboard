@@ -1,107 +1,178 @@
 name: Docker Build and Publish
-
 on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - '.docker/**'
+      - '.github/workflows/docker-publish.yml'
+      - '.github/workflows/public-image.yml'
+      - 'tests/docker-install.sh'
   workflow_dispatch:
+  release:
+    types: [published]
 
-# Only one build may update the rolling tags for a branch at a time.
-concurrency:
-  group: xboard-publish-${{ github.ref }}
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: pvqq/qboard
+  IMAGE: ghcr.io/pvqq/qboard
 
 jobs:
   build:
-    if: github.repository == 'PVQQ/Qboard'
-    runs-on: ubuntu-latest
+    if: github.repository == 'PVQQ/Qboard' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: write
-      id-token: write
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          fetch-depth: 1
           persist-credentials: false
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
         with:
-          platforms: 'arm64,amd64'
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-        with:
-          platforms: linux/amd64,linux/arm64
-          driver-opts: |
-            image=moby/buildkit:v0.20.0
-            network=host
-
-      - name: Free Disk Space
-        run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo docker image prune -af
-
-      - name: Login to registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Get version
-        id: get_version
-        run: echo "version=$(git describe --tags --always)" >> $GITHUB_OUTPUT
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=ref,event=branch
-            type=sha,format=short,prefix=,enable=true
-            type=raw,value=new,enable=${{ github.ref == 'refs/heads/main' }}
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=raw,value=${{ steps.get_version.outputs.version }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-
-      - name: Update version in app.php
-        run: |
-          VERSION=$(date '+%Y%m%d')-$(git rev-parse --short HEAD)
-          sed -i "s/'version' => '.*'/'version' => '$VERSION'/g" config/app.php
-          echo "Updated version to: $VERSION"
-
-      - name: Build and push
-        id: build-and-push
-        uses: docker/build-push-action@v5
+      - name: Build the checked revision
+        id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
-          push: true
+          platforms: linux/${{ matrix.arch }}
           pull: true
-          platforms: linux/amd64,linux/arm64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            BUILDKIT_INLINE_CACHE=1
-            BUILDKIT_MULTI_PLATFORM=1
-            SOURCE_REVISION=${{ github.sha }}
-            CACHEBUST=${{ github.sha }}
-            REPO_URL=https://github.com/${{ github.repository }}
-            BRANCH_NAME=${{ github.ref_name }}
           provenance: false
-          outputs: type=registry,push=true
-          allow: |
-            network.host
+          labels: |
+            org.opencontainers.image.source=https://github.com/PVQQ/Qboard
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: SOURCE_REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=qboard-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=qboard-${{ matrix.arch }},ignore-error=true
+          tags: ${{ github.event_name == 'pull_request' && 'qboard:test' || '' }}
+          outputs: ${{ github.event_name == 'pull_request' && 'type=docker' || 'type=image,name=ghcr.io/pvqq/qboard,push-by-digest=true,name-canonical=true,push=true' }}
+      - name: Test the PR locally without publishing
+        if: github.event_name == 'pull_request'
+        run: bash tests/docker-install.sh qboard:test "$GITHUB_SHA"
+      - name: Save platform digest
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "$DIGEST" > "${{ matrix.arch }}.digest"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: platform-${{ matrix.arch }}
+          overwrite: true
+          path: '*.digest'
+          retention-days: 3
 
+  index:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+      actions: read
+    outputs:
+      tag: ${{ steps.index.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: platform-*
+          merge-multiple: true
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: index
+        run: |
+          set -euo pipefail
+          tag="sha-${GITHUB_SHA:0:7}"
+          docker buildx imagetools create -t "$IMAGE:$tag" "$IMAGE@$(cat amd64.digest)" "$IMAGE@$(cat arm64.digest)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: index
+    uses: ./.github/workflows/public-image.yml
+    with:
+      tag: ${{ needs.index.outputs.tag }}
+      revision: ${{ github.sha }}
+
+  main:
+    needs: verify
+    runs-on: ubuntu-latest
+    concurrency: qboard-main-tag
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Update main only if this is still the branch tip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ needs.verify.outputs.digest }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            docker buildx imagetools create -t "$IMAGE:main" "$IMAGE@$DIGEST"
+            test "$(docker buildx imagetools inspect "$IMAGE:main" | awk '/^Digest:/ {print $2}')" = "$DIGEST"
+          fi
+
+  stable:
+    if: github.repository == 'PVQQ/Qboard' && github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    concurrency: qboard-stable-tags
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote the tested manifest without rebuilding
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for wf in docker-publish.yml payments.yml admin-currency.yml; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?event=push&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')
+            test "$result" = success
+          done
+          source="$IMAGE:sha-${GITHUB_SHA:0:7}"
+          digest=$(docker buildx imagetools inspect "$source" | awk '/^Digest:/ {print $2}')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker pull "$IMAGE@$digest"
+          test "$(docker image inspect "$IMAGE@$digest" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          tags=("$VERSION")
+          if [[ "$latest" == "$VERSION" ]]; then tags+=(latest); fi
+          for tag in "${tags[@]}"; do
+            docker buildx imagetools create -t "$IMAGE:$tag" "$IMAGE@$digest"
+            test "$(DOCKER_CONFIG=$(mktemp -d) docker buildx imagetools inspect "$IMAGE:$tag" | awk '/^Digest:/ {print $2}')" = "$digest"
+          done
+          echo "$VERSION = $digest" >> "$GITHUB_STEP_SUMMARY"
